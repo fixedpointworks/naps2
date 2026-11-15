@@ -384,27 +384,39 @@ internal class TwainScanRunner
         }
 
         // Page Size, Horizontal Align
-        float pageWidth = _options.PageSize!.WidthInThousandthsOfAnInch / 1000.0f;
-        float pageHeight = _options.PageSize.HeightInThousandthsOfAnInch / 1000.0f;
-        var pageMaxWidthFixed = source.Capabilities.ICapPhysicalWidth.GetCurrent();
-        float pageMaxWidth = pageMaxWidthFixed.Whole + (pageMaxWidthFixed.Fraction / (float) UInt16.MaxValue);
-
-        float horizontalOffset = 0.0f;
-        if (_options.PageAlign == HorizontalAlign.Center)
-            horizontalOffset = (pageMaxWidth - pageWidth) / 2;
-        else if (_options.PageAlign == HorizontalAlign.Left)
-            horizontalOffset = (pageMaxWidth - pageWidth);
-
-        source.Capabilities.ICapUnits.SetValue(Unit.Inches);
-        source.DGImage.ImageLayout.Get(out TWImageLayout imageLayout);
-        imageLayout.Frame = new TWFrame
+        if (_options.TwainOptions.AutoPageSize)
         {
-            Left = horizontalOffset,
-            Right = horizontalOffset + pageWidth,
-            Top = 0,
-            Bottom = pageHeight
-        };
-        source.DGImage.ImageLayout.Set(imageLayout);
+            var result = source.Capabilities.ICapAutomaticBorderDetection.SetValue(BoolType.True);
+            if (result != ReturnCode.Success)
+            {
+                throw new DeviceException($"TWAIN automatic page size requires automatic border detection (ICAP_AUTOMATICBORDERDETECTION); driver rejected it: {result}");
+            }
+            source.Capabilities.ICapAutomaticDeskew.SetValue(BoolType.True);
+        }
+        else
+        {
+            float pageWidth = _options.PageSize!.WidthInThousandthsOfAnInch / 1000.0f;
+            float pageHeight = _options.PageSize.HeightInThousandthsOfAnInch / 1000.0f;
+            var pageMaxWidthFixed = source.Capabilities.ICapPhysicalWidth.GetCurrent();
+            float pageMaxWidth = pageMaxWidthFixed.Whole + (pageMaxWidthFixed.Fraction / (float) UInt16.MaxValue);
+
+            float horizontalOffset = 0.0f;
+            if (_options.PageAlign == HorizontalAlign.Center)
+                horizontalOffset = (pageMaxWidth - pageWidth) / 2;
+            else if (_options.PageAlign == HorizontalAlign.Left)
+                horizontalOffset = (pageMaxWidth - pageWidth);
+
+            source.Capabilities.ICapUnits.SetValue(Unit.Inches);
+            source.DGImage.ImageLayout.Get(out TWImageLayout imageLayout);
+            imageLayout.Frame = new TWFrame
+            {
+                Left = horizontalOffset,
+                Right = horizontalOffset + pageWidth,
+                Top = 0,
+                Bottom = pageHeight
+            };
+            source.DGImage.ImageLayout.Set(imageLayout);
+        }
 
         // Brightness, Contrast
         // Conveniently, the range of values used in settings (-1000 to +1000) is the same range TWAIN supports

@@ -131,6 +131,22 @@ public class WorkerChannelTests : ContextualTests
         Assert.Contains("Test error", ex.Message);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TwainAutoPageSizeCapsCrossWorkerChannel(bool supported)
+    {
+        var twainController = Substitute.For<ITwainController>();
+        twainController.GetCaps(Arg.Any<ScanOptions>())
+            .Returns(Task.FromResult(new ScanCaps { TwainSupportsAutoPageSize = supported }));
+        using var channel = Start(twainController: twainController);
+
+        var caps = await channel.Client.TwainGetCaps(new ScanOptions { Driver = Driver.Twain });
+
+        Assert.Equal(supported, caps.TwainSupportsAutoPageSize);
+        _ = twainController.Received(1).GetCaps(Arg.Is<ScanOptions>(options => options.Driver == Driver.Twain));
+    }
+
     [Fact]
     public async Task TwainScan()
     {
