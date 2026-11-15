@@ -208,19 +208,56 @@ public class RemotePostProcessorTests : ContextualTests
         ImageAsserts.Similar(ImageResources.patcht, result, ignoreResolution: true);
     }
 
-    [Fact]
-    public void PageSize()
+    [Theory]
+    [InlineData(641, 997, 200, 3.205, 4.985)]
+    [InlineData(997, 641, 100, 9.97, 6.41)]
+    [InlineData(333, 333, 300, 1.11, 1.11)]
+    public void AutoPageSizeUsesPixelsAndRequestedDpi(int width, int height, int dpi,
+        decimal expectedWidth, decimal expectedHeight)
     {
-        var image = LoadImage(ImageResources.dog);
+        var image = ImageContext.Create(width, height, ImagePixelFormat.RGB24);
+        image.SetResolution(96, 72);
         var options = new ScanOptions
         {
-            PageSize = NAPS2.Images.PageSize.A4
-        };
-        var result = _remotePostProcessor.PostProcess(image, options, new PostProcessingContext());
-        Assert.NotNull(result?.Metadata.PageSize);
-        Assert.Equal(210m, result.Metadata.PageSize.Width);
-        Assert.Equal(297m, result.Metadata.PageSize.Height);
-        Assert.Equal(PageSizeUnit.Millimetre, result.Metadata.PageSize.Unit);
+            Driver = Driver.Twain,
+            Dpi = dpi,
+            PageSize = NAPS2.Images.PageSize.Letter,
+            TwainOptions = { AutoPageSize = true }
+        }.Clone();
+
+        using var result = _remotePostProcessor.PostProcess(image, options, new PostProcessingContext());
+
+        Assert.Equal(new PageSize(expectedWidth, expectedHeight, PageSizeUnit.Inch), result!.Metadata.PageSize);
+    }
+
+    [Theory]
+    [InlineData(Driver.Twain, false)]
+    [InlineData(Driver.Wia, false)]
+    [InlineData(Driver.Wia, true)]
+    [InlineData(Driver.Escl, false)]
+    [InlineData(Driver.Escl, true)]
+    [InlineData(Driver.Sane, false)]
+    [InlineData(Driver.Sane, true)]
+    [InlineData(Driver.Apple, false)]
+    [InlineData(Driver.Apple, true)]
+    [InlineData(Driver.Default, false)]
+    [InlineData(Driver.Default, true)]
+    public void OtherScansKeepRequestedPageSize(Driver driver, bool autoPageSize)
+    {
+        foreach (var pageSize in new[] { NAPS2.Images.PageSize.A4, null })
+        {
+            var image = LoadImage(ImageResources.dog);
+            var options = new ScanOptions
+            {
+                Driver = driver,
+                PageSize = pageSize,
+                TwainOptions = { AutoPageSize = autoPageSize }
+            };
+
+            using var result = _remotePostProcessor.PostProcess(image, options, new PostProcessingContext());
+
+            Assert.Same(pageSize, result!.Metadata.PageSize);
+        }
     }
 
     [Fact]
