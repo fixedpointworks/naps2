@@ -23,8 +23,6 @@ public class TwainOptions
     /// </summary>
     public bool ShowProgress { get; set; }
 
-    public bool AutoPageSize { get; set; }
-
     /// <summary>
     /// Whether to include include devices that start with "WIA-" in GetDeviceList.
     /// Windows makes WIA devices available to TWAIN applications through a translation layer.

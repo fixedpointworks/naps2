@@ -7,14 +7,16 @@ namespace NAPS2.Sdk.Tests.Serialization;
 public class ScanOptionsSerializationTests
 {
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void TwainAutoPageSizeSurvivesWorkerSerializationAndDefaulting(bool autoPageSize)
+    [InlineData(Driver.Twain, false)]
+    [InlineData(Driver.Twain, true)]
+    [InlineData(Driver.Wia, false)]
+    [InlineData(Driver.Wia, true)]
+    public void AutoPageSizeSurvivesWorkerSerializationAndDefaulting(Driver driver, bool autoPageSize)
     {
         var original = new ScanOptions
         {
-            Driver = Driver.Twain,
-            TwainOptions = { AutoPageSize = autoPageSize },
+            Driver = driver,
+            AutoPageSize = autoPageSize,
             RotateDegrees = -90,
             FlipDuplexedPages = true
         };
@@ -22,18 +24,19 @@ public class ScanOptionsSerializationTests
         var validated = new NAPS2.Scan.Internal.ScanOptionsValidator().ValidateAll(original, context, false);
         var copy = validated.ToXml().FromXml<ScanOptions>();
 
-        Assert.Equal(autoPageSize, copy.TwainOptions.AutoPageSize);
+        Assert.Equal(driver, copy.Driver);
+        Assert.Equal(autoPageSize, copy.AutoPageSize);
         Assert.Equal(PageSize.Letter, copy.PageSize);
         Assert.Equal(-90, copy.RotateDegrees);
         Assert.True(copy.FlipDuplexedPages);
         Assert.Null(original.PageSize);
-        Assert.False(new ScanOptions().TwainOptions.AutoPageSize);
+        Assert.False(new ScanOptions().AutoPageSize);
     }
 
     [Fact]
     public void MissingAutoPageSizeDefaultsToFixedGeometry()
     {
-        Assert.False("<ScanOptions><TwainOptions /></ScanOptions>".FromXml<ScanOptions>().TwainOptions.AutoPageSize);
+        Assert.False("<ScanOptions />".FromXml<ScanOptions>().AutoPageSize);
     }
 
     [Fact]

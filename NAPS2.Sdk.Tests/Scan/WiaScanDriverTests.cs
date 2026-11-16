@@ -15,6 +15,38 @@ public class WiaScanDriverTests : ContextualTests
     }
 
     [Theory]
+    [InlineData(WiaVersion.Wia20, new[] { 100 }, new[] { 1 }, 3097, 100)]
+    [InlineData(WiaVersion.Wia20, new[] { 100 }, null, 3097, 100)]
+    [InlineData(WiaVersion.Wia20, new[] { 0, 1 }, new[] { 0, 1 }, 4170, 1)]
+    [InlineData(WiaVersion.Wia20, null, new[] { 1 }, 4170, 1)]
+    [InlineData(WiaVersion.Wia20, new[] { 0, 1 }, new[] { 0, 2 }, null, null)]
+    [InlineData(WiaVersion.Wia20, null, null, null, null)]
+    [InlineData(WiaVersion.Wia10, new[] { 100 }, new[] { 1 }, null, null)]
+    public void AutoPageSizeSelectsSupportedSinglePageMechanism(WiaVersion version,
+        int[] pageSizes, int[] cropModes, int? propertyId, int? value)
+    {
+        var setting = WiaScanDriver.GetAutoPageSizeProperty(version, id =>
+        {
+            Assert.NotEqual(WiaVersion.Wia10, version);
+            return (id == 3097 ? pageSizes : cropModes)?.Cast<object>().ToArray();
+        });
+
+        Assert.Equal(propertyId, setting?.Id);
+        Assert.Equal(value, setting?.Value);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void GetWiaScanCaps_ReportsAutoPageSizeAlongsideFeederCaps(bool supported)
+    {
+        var caps = _driver.GetWiaScanCaps(null, null, WiaVersion.Wia20,
+            true, true, true, new PerSourceCaps(), new PerSourceCaps(), supported);
+
+        Assert.Equal(supported, caps.SupportsAutoPageSize);
+    }
+
+    [Theory]
     [InlineData(WiaVersion.Wia10, "1.0")]
     [InlineData(WiaVersion.Wia20, "2.0")]
     [InlineData(WiaVersion.Default, null)]     // Edge case: default/unspecified WIA version

@@ -11,6 +11,11 @@ namespace NAPS2.Scan.Internal.Wia;
 [System.Runtime.Versioning.SupportedOSPlatform("windows")]
 internal class WiaScanDriver : IScanDriver
 {
+    private const int WiaIpsPageSize = 3097;
+    private const int WiaPageAuto = 100;
+    private const int WiaIpsAutoCrop = 4170;
+    private const int WiaAutoCropSingle = 1;
+
     private readonly ScanningContext _scanningContext;
 
     public WiaScanDriver(ScanningContext scanningContext)
@@ -59,7 +64,9 @@ internal class WiaScanDriver : IScanDriver
                     device.Properties.GetOrNull(WiaPropertyId.DIP_DEV_DESC)?.Value as string,
                     device.Version,
                     device.SupportsFlatbed(), device.SupportsFeeder(), device.SupportsDuplex(),
-                    flatbedCaps, feederCaps);
+                    flatbedCaps, feederCaps,
+                    feeder != null && GetAutoPageSizeProperty(device.Version,
+                        id => feeder.Properties.GetOrNull(id)?.Attributes.Values) != null);
             }
             catch (WiaException e)
             {
@@ -71,7 +78,7 @@ internal class WiaScanDriver : IScanDriver
 
     internal ScanCaps GetWiaScanCaps(string? manufacturer, string? model, WiaVersion wiaVersion,
         bool supportsFlatbed, bool supportsFeeder, bool supportsDuplex,
-        PerSourceCaps? flatbedCaps, PerSourceCaps? feederCaps)
+        PerSourceCaps? flatbedCaps, PerSourceCaps? feederCaps, bool supportsAutoPageSize = false)
     {
         return new ScanCaps
         {
@@ -93,10 +100,22 @@ internal class WiaScanDriver : IScanDriver
                 SupportsDuplex = supportsDuplex,
                 CanCheckIfFeederHasPaper = true
             },
+            SupportsAutoPageSize = supportsAutoPageSize,
             FlatbedCaps = supportsFlatbed ? flatbedCaps : null,
             FeederCaps = supportsFeeder ? feederCaps : null,
             DuplexCaps = supportsDuplex ? feederCaps : null
         };
+    }
+
+    internal static (int Id, int Value)? GetAutoPageSizeProperty(WiaVersion version,
+        Func<int, object[]?> validValues)
+    {
+        if (version != WiaVersion.Wia20) return null;
+        // AUTO_CROP can be supported independently of PAGE_AUTO on feeder items.
+        // https://learn.microsoft.com/en-us/windows-hardware/drivers/image/wia-ips-auto-crop
+        if (validValues(WiaIpsPageSize)?.Contains(WiaPageAuto) == true) return (WiaIpsPageSize, WiaPageAuto);
+        if (validValues(WiaIpsAutoCrop)?.Contains(WiaAutoCropSingle) == true) return (WiaIpsAutoCrop, WiaAutoCropSingle);
+        return null;
     }
 
     private PerSourceCaps GetItemCaps(WiaDevice device, WiaItem item, bool flatbed)
@@ -145,7 +164,7 @@ internal class WiaScanDriver : IScanDriver
                     (e.ErrorCode == Hresult.E_INVALIDARG &&
                      version == WiaVersion.Default &&
                      NativeWiaObject.DefaultWiaVersion == WiaVersion.Wia20
-                     && !options.UseNativeUI)
+                     && !options.UseNativeUI && !options.AutoPageSize)
                 {
                     _scanningContext.Logger.LogDebug("Falling back to WIA 1.0 due to E_INVALIDARG");
                     await context.Scan(WiaVersion.Wia10);
@@ -464,6 +483,33 @@ internal class WiaScanDriver : IScanDriver
                 _logger.LogDebug($"Correcting DPI from {_options.Dpi}x{_options.Dpi} to {xRes}x{yRes}");
             }
 
+            ConfigurePageSize(device, item, xRes, yRes);
+
+            if (!_options.BrightnessContrastAfterScan)
+            {
+                SafeSetPropertyRange(item, WiaPropertyId.IPS_CONTRAST, _options.Contrast, -1000, 1000);
+                SafeSetPropertyRange(item, WiaPropertyId.IPS_BRIGHTNESS, _options.Brightness, -1000, 1000);
+            }
+        }
+
+        private void ConfigurePageSize(WiaDevice device, WiaItem item, int xRes, int yRes)
+        {
+            if (_options.AutoPageSize)
+            {
+                var setting = GetAutoPageSizeProperty(device.Version,
+                    id => item.Properties.GetOrNull(id)?.Attributes.Values)
+                    ?? throw new DeviceException("WIA automatic page size is not supported by this source.");
+                try
+                {
+                    item.Properties[setting.Id].Value = setting.Value;
+                }
+                catch (Exception e) when (e is WiaException or ArgumentException)
+                {
+                    throw new DeviceException($"WIA driver rejected automatic page size (property {setting.Id}): {e.Message}");
+                }
+                return;
+            }
+
             int pageWidth = _options.PageSize!.WidthInThousandthsOfAnInch * xRes / 1000;
             int pageHeight = _options.PageSize.HeightInThousandthsOfAnInch * yRes / 1000;
 
@@ -487,23 +533,10 @@ internal class WiaScanDriver : IScanDriver
                 _logger.LogDebug("Could not determine WIA scan area");
             }
 
-            if (_options.WiaOptions.OffsetWidth)
-            {
-                SafeSetProperty(item, WiaPropertyId.IPS_XEXTENT, pageWidth + horizontalPos);
-                SafeSetProperty(item, WiaPropertyId.IPS_XPOS, horizontalPos);
-            }
-            else
-            {
-                SafeSetProperty(item, WiaPropertyId.IPS_XEXTENT, pageWidth);
-                SafeSetProperty(item, WiaPropertyId.IPS_XPOS, horizontalPos);
-            }
+            SafeSetProperty(item, WiaPropertyId.IPS_XEXTENT,
+                pageWidth + (_options.WiaOptions.OffsetWidth ? horizontalPos : 0));
+            SafeSetProperty(item, WiaPropertyId.IPS_XPOS, horizontalPos);
             SafeSetProperty(item, WiaPropertyId.IPS_YEXTENT, pageHeight);
-
-            if (!_options.BrightnessContrastAfterScan)
-            {
-                SafeSetPropertyRange(item, WiaPropertyId.IPS_CONTRAST, _options.Contrast, -1000, 1000);
-                SafeSetPropertyRange(item, WiaPropertyId.IPS_BRIGHTNESS, _options.Brightness, -1000, 1000);
-            }
         }
 
         private void SafeSetProperty(WiaItemBase item, int propId, int value)

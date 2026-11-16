@@ -9,19 +9,19 @@ public class ScanCapsSerializationTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void TwainAutoPageSizeSurvivesWorkerSerialization(bool supported)
+    public void AutoPageSizeSurvivesWorkerSerialization(bool supported)
     {
-        var caps = new ScanCaps { TwainSupportsAutoPageSize = supported };
+        var caps = new ScanCaps { SupportsAutoPageSize = supported };
 
         var copy = caps.ToXml().FromXml<ScanCaps>();
 
-        Assert.Equal(supported, copy.TwainSupportsAutoPageSize);
+        Assert.Equal(supported, copy.SupportsAutoPageSize);
     }
 
     [Fact]
-    public void MissingTwainCapabilityDefaultsToFalse()
+    public void MissingCapabilityDefaultsToFalse()
     {
-        Assert.False("<ScanCaps />".FromXml<ScanCaps>().TwainSupportsAutoPageSize);
-        Assert.False(new ScanCaps().TwainSupportsAutoPageSize);
+        Assert.False("<ScanCaps />".FromXml<ScanCaps>().SupportsAutoPageSize);
+        Assert.False(new ScanCaps().SupportsAutoPageSize);
     }
 }

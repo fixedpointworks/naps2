@@ -16,7 +16,7 @@ public class ScanCaps
     /// </summary>
     public PaperSourceCaps? PaperSourceCaps { get; init; }
 
-    public bool TwainSupportsAutoPageSize { get; init; }
+    public bool SupportsAutoPageSize { get; init; }
 
     /// <summary>
     /// Capabilities specific to the Flatbed paper source.

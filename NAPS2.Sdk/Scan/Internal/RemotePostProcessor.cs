@@ -48,7 +48,7 @@ internal class RemotePostProcessor : IRemotePostProcessor
                 }
             }
 
-            var pageSize = options.Driver == Driver.Twain && options.TwainOptions.AutoPageSize
+            var pageSize = options.AutoPageSize
                 ? new PageSize((decimal) image.Width / options.Dpi, (decimal) image.Height / options.Dpi, PageSizeUnit.Inch)
                 : options.PageSize;
             var scannedImage = _scanningContext.CreateProcessedImage(image, options.MaxQuality,

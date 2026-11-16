@@ -384,7 +384,7 @@ internal class TwainScanRunner
         }
 
         // Page Size, Horizontal Align
-        if (_options.TwainOptions.AutoPageSize)
+        if (_options.AutoPageSize)
         {
             var result = source.Capabilities.ICapAutomaticBorderDetection.SetValue(BoolType.True);
             if (result != ReturnCode.Success)

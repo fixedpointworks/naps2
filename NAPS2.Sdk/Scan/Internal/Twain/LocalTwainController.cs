@@ -150,7 +150,7 @@ internal class LocalTwainController : ITwainController
                                 ds.Capabilities.CapAutomaticSenseMedium.IsSupported ||
                                 ds.Capabilities.CapFeederLoaded.IsSupported
                         },
-                        TwainSupportsAutoPageSize = ds.Capabilities.ICapAutomaticBorderDetection.IsSupported &&
+                        SupportsAutoPageSize = ds.Capabilities.ICapAutomaticBorderDetection.IsSupported &&
                             ds.Capabilities.ICapAutomaticBorderDetection.CanSet,
                         FlatbedCaps = flatbedCaps,
                         FeederCaps = feederCaps,

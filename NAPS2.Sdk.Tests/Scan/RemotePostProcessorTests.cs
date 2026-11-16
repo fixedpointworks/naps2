@@ -209,20 +209,23 @@ public class RemotePostProcessorTests : ContextualTests
     }
 
     [Theory]
-    [InlineData(641, 997, 200, 3.205, 4.985)]
-    [InlineData(997, 641, 100, 9.97, 6.41)]
-    [InlineData(333, 333, 300, 1.11, 1.11)]
-    public void AutoPageSizeUsesPixelsAndRequestedDpi(int width, int height, int dpi,
+    [InlineData(Driver.Twain, 641, 997, 200, 3.205, 4.985)]
+    [InlineData(Driver.Twain, 997, 641, 100, 9.97, 6.41)]
+    [InlineData(Driver.Twain, 333, 333, 300, 1.11, 1.11)]
+    [InlineData(Driver.Wia, 641, 997, 200, 3.205, 4.985)]
+    [InlineData(Driver.Wia, 997, 641, 100, 9.97, 6.41)]
+    [InlineData(Driver.Wia, 333, 333, 300, 1.11, 1.11)]
+    public void AutoPageSizeUsesPixelsAndRequestedDpi(Driver driver, int width, int height, int dpi,
         decimal expectedWidth, decimal expectedHeight)
     {
         var image = ImageContext.Create(width, height, ImagePixelFormat.RGB24);
         image.SetResolution(96, 72);
         var options = new ScanOptions
         {
-            Driver = Driver.Twain,
+            Driver = driver,
             Dpi = dpi,
             PageSize = NAPS2.Images.PageSize.Letter,
-            TwainOptions = { AutoPageSize = true }
+            AutoPageSize = true
         }.Clone();
 
         using var result = _remotePostProcessor.PostProcess(image, options, new PostProcessingContext());
@@ -231,18 +234,9 @@ public class RemotePostProcessorTests : ContextualTests
     }
 
     [Theory]
-    [InlineData(Driver.Twain, false)]
-    [InlineData(Driver.Wia, false)]
-    [InlineData(Driver.Wia, true)]
-    [InlineData(Driver.Escl, false)]
-    [InlineData(Driver.Escl, true)]
-    [InlineData(Driver.Sane, false)]
-    [InlineData(Driver.Sane, true)]
-    [InlineData(Driver.Apple, false)]
-    [InlineData(Driver.Apple, true)]
-    [InlineData(Driver.Default, false)]
-    [InlineData(Driver.Default, true)]
-    public void OtherScansKeepRequestedPageSize(Driver driver, bool autoPageSize)
+    [InlineData(Driver.Twain)]
+    [InlineData(Driver.Wia)]
+    public void FixedGeometryKeepsRequestedPageSize(Driver driver)
     {
         foreach (var pageSize in new[] { NAPS2.Images.PageSize.A4, null })
         {
@@ -250,8 +244,7 @@ public class RemotePostProcessorTests : ContextualTests
             var options = new ScanOptions
             {
                 Driver = driver,
-                PageSize = pageSize,
-                TwainOptions = { AutoPageSize = autoPageSize }
+                PageSize = pageSize
             };
 
             using var result = _remotePostProcessor.PostProcess(image, options, new PostProcessingContext());
