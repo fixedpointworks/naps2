@@ -1,0 +1,36 @@
+name: SDK release
+
+on:
+  push:
+    tags: ['sdk-*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - name: Validate tag
+        run: |
+          [xml]$targets = Get-Content NAPS2.Setup/targets/SdkPackageTargets.targets
+          $version = $targets.Project.PropertyGroup.PackageVersion
+          if ($env:GITHUB_REF_NAME -cne "sdk-$version") { throw "Tag must be sdk-$version" }
+      - name: Publish x86 worker
+        run: dotnet publish NAPS2.Sdk.Worker.Build/NAPS2.Sdk.Worker.Build.csproj -c Release
+      - name: Build packages
+        run: |
+          foreach ($project in @('NAPS2.Escl', 'NAPS2.Images', 'NAPS2.Images.Gdi', 'NAPS2.Internals', 'NAPS2.Sdk', 'NAPS2.Sdk.Worker.Win32')) {
+            dotnet build "$project/$project.csproj" -c Sdk -p:PackageOutputPath="$PWD/artifacts/sdk"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $packages = (Get-ChildItem artifacts/sdk/*.nupkg).FullName
+          gh release create $env:GITHUB_REF_NAME @packages --verify-tag --title $env:GITHUB_REF_NAME --notes "Checkery NAPS2 SDK packages."

@@ -63,8 +63,7 @@ internal class WiaScanDriver : IScanDriver
                     device.Version,
                     device.SupportsFlatbed(), device.SupportsFeeder(), device.SupportsDuplex(),
                     flatbedCaps, feederCaps,
-                    feeder != null && GetAutoPageSizeProperty(device.Version,
-                        feeder.Properties.GetOrNull(WiaIpsPageSize)?.Attributes.Values) != null);
+                    feeder != null && SupportsAutoPageSize(device, feeder));
             }
             catch (WiaException e)
             {
@@ -105,8 +104,11 @@ internal class WiaScanDriver : IScanDriver
         };
     }
 
-    internal static int? GetAutoPageSizeProperty(WiaVersion version, object[]? validValues) =>
-        version == WiaVersion.Wia20 && validValues?.Contains(WiaPageAuto) == true ? WiaIpsPageSize : null;
+    private static bool SupportsAutoPageSize(WiaDevice device, WiaItem item) =>
+        SupportsAutoPageSize(device.Version, item.Properties.GetOrNull(WiaIpsPageSize)?.Attributes.Values);
+
+    internal static bool SupportsAutoPageSize(WiaVersion version, object[]? validValues) =>
+        version == WiaVersion.Wia20 && validValues?.Contains(WiaPageAuto) == true;
 
     private PerSourceCaps GetItemCaps(WiaDevice device, WiaItem item, bool flatbed)
     {
@@ -486,10 +488,9 @@ internal class WiaScanDriver : IScanDriver
         {
             if (_options.AutoPageSize)
             {
-                var propertyId = GetAutoPageSizeProperty(device.Version,
-                    item.Properties.GetOrNull(WiaIpsPageSize)?.Attributes.Values)
-                    ?? throw new DeviceException("WIA automatic page size is not supported by this source.");
-                item.Properties[propertyId].Value = WiaPageAuto;
+                if (!SupportsAutoPageSize(device, item))
+                    throw new DeviceException("WIA automatic page size is not supported by this source.");
+                item.Properties[WiaIpsPageSize].Value = WiaPageAuto;
                 return;
             }
 

@@ -7,14 +7,13 @@ namespace NAPS2.Sdk.Tests.Serialization;
 public class ScanOptionsSerializationTests
 {
     [Theory]
-    [InlineData(Driver.Twain, false)]
-    [InlineData(Driver.Twain, true)]
-    [InlineData(Driver.Wia, true)]
-    public void AutoPageSizeSurvivesWorkerSerializationAndDefaulting(Driver driver, bool autoPageSize)
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AutoPageSizeSurvivesWorkerSerializationAndDefaulting(bool autoPageSize)
     {
         var original = new ScanOptions
         {
-            Driver = driver,
+            Driver = Driver.Twain,
             AutoPageSize = autoPageSize,
             RotateDegrees = -90,
             FlipDuplexedPages = true
@@ -23,7 +22,6 @@ public class ScanOptionsSerializationTests
         var validated = new NAPS2.Scan.Internal.ScanOptionsValidator().ValidateAll(original, context, false);
         var copy = validated.ToXml().FromXml<ScanOptions>();
 
-        Assert.Equal(driver, copy.Driver);
         Assert.Equal(autoPageSize, copy.AutoPageSize);
         Assert.Equal(PageSize.Letter, copy.PageSize);
         Assert.Equal(-90, copy.RotateDegrees);

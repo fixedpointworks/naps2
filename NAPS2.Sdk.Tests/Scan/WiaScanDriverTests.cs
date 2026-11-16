@@ -15,13 +15,13 @@ public class WiaScanDriverTests : ContextualTests
     }
 
     [Theory]
-    [InlineData(WiaVersion.Wia20, new[] { 100 }, 3097)]
-    [InlineData(WiaVersion.Wia20, new[] { 0, 1 }, null)]
-    [InlineData(WiaVersion.Wia20, null, null)]
-    [InlineData(WiaVersion.Wia10, new[] { 100 }, null)]
-    public void AutoPageSizeRequiresWia20PageAuto(WiaVersion version, int[] pageSizes, int? propertyId)
+    [InlineData(WiaVersion.Wia20, new[] { 100 }, true)]
+    [InlineData(WiaVersion.Wia20, new[] { 0, 1 }, false)]
+    [InlineData(WiaVersion.Wia20, null, false)]
+    [InlineData(WiaVersion.Wia10, new[] { 100 }, false)]
+    public void AutoPageSizeRequiresWia20PageAuto(WiaVersion version, int[] pageSizes, bool supported)
     {
-        Assert.Equal(propertyId, WiaScanDriver.GetAutoPageSizeProperty(version, pageSizes?.Cast<object>().ToArray()));
+        Assert.Equal(supported, WiaScanDriver.SupportsAutoPageSize(version, pageSizes?.Cast<object>().ToArray()));
     }
 
     [Theory]
