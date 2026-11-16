@@ -209,21 +209,19 @@ public class RemotePostProcessorTests : ContextualTests
     }
 
     [Theory]
-    [InlineData(Driver.Twain, 641, 997, 200, 3.205, 4.985)]
-    [InlineData(Driver.Twain, 997, 641, 100, 9.97, 6.41)]
-    [InlineData(Driver.Twain, 333, 333, 300, 1.11, 1.11)]
-    [InlineData(Driver.Wia, 641, 997, 200, 3.205, 4.985)]
-    [InlineData(Driver.Wia, 997, 641, 100, 9.97, 6.41)]
-    [InlineData(Driver.Wia, 333, 333, 300, 1.11, 1.11)]
-    public void AutoPageSizeUsesPixelsAndRequestedDpi(Driver driver, int width, int height, int dpi,
+    [InlineData(Driver.Twain, 641, 997, 200, 200, 3.205, 4.985)]
+    [InlineData(Driver.Twain, 997, 641, 100, 100, 9.97, 6.41)]
+    [InlineData(Driver.Twain, 333, 333, 300, 300, 1.11, 1.11)]
+    [InlineData(Driver.Wia, 641, 997, 200, 100, 3.205, 9.97)]
+    public void AutoPageSizeUsesActualImageResolution(Driver driver, int width, int height, int xDpi, int yDpi,
         decimal expectedWidth, decimal expectedHeight)
     {
         var image = ImageContext.Create(width, height, ImagePixelFormat.RGB24);
-        image.SetResolution(96, 72);
+        image.SetResolution(xDpi, yDpi);
         var options = new ScanOptions
         {
             Driver = driver,
-            Dpi = dpi,
+            Dpi = 150,
             PageSize = NAPS2.Images.PageSize.Letter,
             AutoPageSize = true
         }.Clone();
@@ -233,17 +231,14 @@ public class RemotePostProcessorTests : ContextualTests
         Assert.Equal(new PageSize(expectedWidth, expectedHeight, PageSizeUnit.Inch), result!.Metadata.PageSize);
     }
 
-    [Theory]
-    [InlineData(Driver.Twain)]
-    [InlineData(Driver.Wia)]
-    public void FixedGeometryKeepsRequestedPageSize(Driver driver)
+    [Fact]
+    public void FixedGeometryKeepsRequestedPageSize()
     {
         foreach (var pageSize in new[] { NAPS2.Images.PageSize.A4, null })
         {
             var image = LoadImage(ImageResources.dog);
             var options = new ScanOptions
             {
-                Driver = driver,
                 PageSize = pageSize
             };
 

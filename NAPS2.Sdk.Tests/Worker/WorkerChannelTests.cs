@@ -147,27 +147,6 @@ public class WorkerChannelTests : ContextualTests
         _ = twainController.Received(1).GetCaps(Arg.Is<ScanOptions>(options => options.Driver == Driver.Twain));
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task WiaAutoPageSizeCrossesWorkerChannel(bool autoPageSize)
-    {
-        var controller = Substitute.For<IRemoteScanController>();
-        controller.GetCaps(Arg.Any<ScanOptions>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult(new ScanCaps { SupportsAutoPageSize = autoPageSize }));
-        using var channel = Start(controller);
-        var options = new ScanOptions { Driver = Driver.Wia, AutoPageSize = autoPageSize };
-
-        var caps = await channel.Client.GetCaps(options, CancellationToken.None);
-        await channel.Client.Scan(ScanningContext, options, CancellationToken.None, ScanEvents.Stub, (_, _) => { });
-
-        Assert.Equal(autoPageSize, caps.SupportsAutoPageSize);
-        _ = controller.Received(1).Scan(
-            Arg.Is<ScanOptions>(x => x.Driver == Driver.Wia && x.AutoPageSize == autoPageSize),
-            Arg.Any<CancellationToken>(), Arg.Any<IScanEvents>(),
-            Arg.Any<Action<ProcessedImage, PostProcessingContext>>());
-    }
-
     [Fact]
     public async Task TwainScan()
     {

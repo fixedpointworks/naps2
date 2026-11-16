@@ -49,7 +49,8 @@ internal class RemotePostProcessor : IRemotePostProcessor
             }
 
             var pageSize = options.AutoPageSize
-                ? new PageSize((decimal) image.Width / options.Dpi, (decimal) image.Height / options.Dpi, PageSizeUnit.Inch)
+                ? new PageSize(image.Width / (decimal) image.HorizontalResolution,
+                    image.Height / (decimal) image.VerticalResolution, PageSizeUnit.Inch)
                 : options.PageSize;
             var scannedImage = _scanningContext.CreateProcessedImage(image, options.MaxQuality,
                 options.Quality, pageSize);

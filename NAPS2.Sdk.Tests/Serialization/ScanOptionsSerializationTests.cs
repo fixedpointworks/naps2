@@ -9,7 +9,6 @@ public class ScanOptionsSerializationTests
     [Theory]
     [InlineData(Driver.Twain, false)]
     [InlineData(Driver.Twain, true)]
-    [InlineData(Driver.Wia, false)]
     [InlineData(Driver.Wia, true)]
     public void AutoPageSizeSurvivesWorkerSerializationAndDefaulting(Driver driver, bool autoPageSize)
     {

@@ -13,8 +13,6 @@ internal class WiaScanDriver : IScanDriver
 {
     private const int WiaIpsPageSize = 3097;
     private const int WiaPageAuto = 100;
-    private const int WiaIpsAutoCrop = 4170;
-    private const int WiaAutoCropSingle = 1;
 
     private readonly ScanningContext _scanningContext;
 
@@ -66,7 +64,7 @@ internal class WiaScanDriver : IScanDriver
                     device.SupportsFlatbed(), device.SupportsFeeder(), device.SupportsDuplex(),
                     flatbedCaps, feederCaps,
                     feeder != null && GetAutoPageSizeProperty(device.Version,
-                        id => feeder.Properties.GetOrNull(id)?.Attributes.Values) != null);
+                        feeder.Properties.GetOrNull(WiaIpsPageSize)?.Attributes.Values) != null);
             }
             catch (WiaException e)
             {
@@ -78,7 +76,7 @@ internal class WiaScanDriver : IScanDriver
 
     internal ScanCaps GetWiaScanCaps(string? manufacturer, string? model, WiaVersion wiaVersion,
         bool supportsFlatbed, bool supportsFeeder, bool supportsDuplex,
-        PerSourceCaps? flatbedCaps, PerSourceCaps? feederCaps, bool supportsAutoPageSize = false)
+        PerSourceCaps? flatbedCaps, PerSourceCaps? feederCaps, bool supportsAutoPageSize)
     {
         return new ScanCaps
         {
@@ -107,16 +105,8 @@ internal class WiaScanDriver : IScanDriver
         };
     }
 
-    internal static (int Id, int Value)? GetAutoPageSizeProperty(WiaVersion version,
-        Func<int, object[]?> validValues)
-    {
-        if (version != WiaVersion.Wia20) return null;
-        // AUTO_CROP can be supported independently of PAGE_AUTO on feeder items.
-        // https://learn.microsoft.com/en-us/windows-hardware/drivers/image/wia-ips-auto-crop
-        if (validValues(WiaIpsPageSize)?.Contains(WiaPageAuto) == true) return (WiaIpsPageSize, WiaPageAuto);
-        if (validValues(WiaIpsAutoCrop)?.Contains(WiaAutoCropSingle) == true) return (WiaIpsAutoCrop, WiaAutoCropSingle);
-        return null;
-    }
+    internal static int? GetAutoPageSizeProperty(WiaVersion version, object[]? validValues) =>
+        version == WiaVersion.Wia20 && validValues?.Contains(WiaPageAuto) == true ? WiaIpsPageSize : null;
 
     private PerSourceCaps GetItemCaps(WiaDevice device, WiaItem item, bool flatbed)
     {
@@ -496,17 +486,10 @@ internal class WiaScanDriver : IScanDriver
         {
             if (_options.AutoPageSize)
             {
-                var setting = GetAutoPageSizeProperty(device.Version,
-                    id => item.Properties.GetOrNull(id)?.Attributes.Values)
+                var propertyId = GetAutoPageSizeProperty(device.Version,
+                    item.Properties.GetOrNull(WiaIpsPageSize)?.Attributes.Values)
                     ?? throw new DeviceException("WIA automatic page size is not supported by this source.");
-                try
-                {
-                    item.Properties[setting.Id].Value = setting.Value;
-                }
-                catch (Exception e) when (e is WiaException or ArgumentException)
-                {
-                    throw new DeviceException($"WIA driver rejected automatic page size (property {setting.Id}): {e.Message}");
-                }
+                item.Properties[propertyId].Value = WiaPageAuto;
                 return;
             }
 
