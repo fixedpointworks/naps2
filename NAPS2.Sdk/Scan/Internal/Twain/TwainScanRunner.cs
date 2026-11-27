@@ -219,7 +219,8 @@ internal class TwainScanRunner
 
     private void DataTransferred(object? sender, DataTransferredEventArgs e)
     {
-        _logger.LogDebug("NAPS2.TW - DataTransferred");
+        // Memory transfers raise this once per buffer strip, so it's too frequent for the debug log.
+        _logger.LogTrace("NAPS2.TW - DataTransferred");
         try
         {
             if (_options.TwainOptions.TransferMode == TwainTransferMode.Memory && e.MemoryData == null)
@@ -246,7 +247,9 @@ internal class TwainScanRunner
 
     private void TransferReady(object? sender, TransferReadyEventArgs e)
     {
-        _logger.LogDebug("NAPS2.TW - TransferReady");
+        using var proc = Process.GetCurrentProcess();
+        _logger.LogDebug("NAPS2.TW - TransferReady (virtual={VirtualMb:F1} MB, private={PrivateMb:F1} MB)",
+            proc.VirtualMemorySize64 / (1024.0 * 1024.0), proc.PrivateMemorySize64 / (1024.0 * 1024.0));
         try
         {
             var pageStart = new TwainPageStart();

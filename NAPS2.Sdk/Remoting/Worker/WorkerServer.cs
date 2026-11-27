@@ -69,7 +69,6 @@ public static class WorkerServer
         }
         catch (Exception ex)
         {
-            scanningContext.Logger.LogError(ex, "Worker server fatal error");
             Console.WriteLine(@"error");
             Console.WriteLine(ex.ToString());
             throw;

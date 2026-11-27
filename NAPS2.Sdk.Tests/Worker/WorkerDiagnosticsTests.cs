@@ -1,10 +1,6 @@
 #nullable enable
-using System;
-using System.Collections.Generic;
-using System.IO;
 using System.IO.Pipes;
 using System.Threading;
-using System.Threading.Tasks;
 using Grpc.Core;
 using GrpcDotNetNamedPipes;
 using Microsoft.Extensions.Logging;
@@ -19,142 +15,127 @@ namespace NAPS2.Sdk.Tests.Worker;
 
 public class WorkerDiagnosticsTests : ContextualTests
 {
-    [Fact]
-    public void FormatAndParseLineRoundTripsAllLevelsAndCollapsesMultilineException()
+    private static readonly TimeSpan LogWaitTimeout = TimeSpan.FromSeconds(5);
+
+    [PlatformFact(include: PlatformFlags.Windows)]
+    public async Task ParentForwardsStderrAndStdoutAndLogsNonZeroExit()
     {
-        var ex = new InvalidOperationException("first line\r\nsecond line");
-        var formatted = WorkerDiagnostics.FormatLine(LogLevel.Error, "driver failed", ex);
+        var scriptPath = WriteBatchScript("worker_crash.cmd",
+            "@echo off",
+            "echo ready",
+            "(",
+            "echo first stderr line",
+            "echo.",
+            "echo burst 1",
+            "echo burst 2",
+            "echo burst 3",
+            ")>&2",
+            "echo post-ready stdout",
+            "exit /b -1073741819");
 
-        Assert.DoesNotContain('\n', formatted);
-        Assert.DoesNotContain('\r', formatted);
-        var (level, message) = WorkerDiagnostics.ParseLine("stderr", formatted);
-
-        Assert.Equal(LogLevel.Error, level);
-        Assert.Contains("driver failed", message);
-        Assert.Contains("first line | second line", message);
-    }
-
-    [Theory]
-    [InlineData("stderr", "unformatted native crash", LogLevel.Error)]
-    [InlineData("stdout", "unexpected stdout text", LogLevel.Information)]
-    [InlineData("stderr", "[NAPS2.WORKER:WRN] twain warning", LogLevel.Warning)]
-    [InlineData("stderr", "[NAPS2.WORKER:CRT] fatal", LogLevel.Critical)]
-    [InlineData("stderr", "[NAPS2.WORKER:DBG] detail", LogLevel.Debug)]
-    [InlineData("stderr", "[NAPS2.WORKER:UNKNOWN] odd tag", LogLevel.Warning)]
-    public void ParseLineMapsPrefixedAndRawOutputToExpectedLevel(string source, string raw, LogLevel expected)
-    {
-        var (level, _) = WorkerDiagnostics.ParseLine(source, raw);
-        Assert.Equal(expected, level);
-    }
-
-    [Fact]
-    public void RecordOutputBoundsRecentLinesAndIgnoresWhitespace()
-    {
         var logger = new RecordingLogger();
-        var diagnostics = new WorkerDiagnostics(4242, logger, () => default);
+        var factory = new WorkerFactory(scriptPath);
+        using var proc = factory.StartWorkerProcess(WorkerType.Native, logger);
+        var pid = proc.Id;
 
-        diagnostics.RecordOutput("stderr", "   ");
-        diagnostics.RecordOutput("stderr", null);
-        Assert.Empty(logger.Entries);
+        await proc.WaitForExitAsync();
+        await logger.WaitForAsync(entries =>
+            entries.Any(e => e.Message.StartsWith($"Worker {pid} exited with code ", StringComparison.Ordinal)) &&
+            entries.Any(e => e.Message == $"Worker {pid}: burst 3") &&
+            entries.Any(e => e.Message == $"Worker {pid}: post-ready stdout"),
+            LogWaitTimeout);
 
-        for (int i = 1; i <= 25; i++)
+        var entries = logger.Snapshot();
+        var expectedStderrLines = new[]
         {
-            diagnostics.RecordOutput("stderr", $"[NAPS2.WORKER:WRN] line {i}");
-        }
+            $"Worker {pid}: first stderr line",
+            $"Worker {pid}: ",
+            $"Worker {pid}: burst 1",
+            $"Worker {pid}: burst 2",
+            $"Worker {pid}: burst 3"
+        };
+        var stderrEntries = entries
+            .Where(e => expectedStderrLines.Contains(e.Message))
+            .ToList();
+        Assert.Equal(expectedStderrLines, stderrEntries.Select(e => e.Message));
+        Assert.All(stderrEntries, e => Assert.Equal(LogLevel.Information, e.Level));
 
-        var recent = diagnostics.GetRecentOutputSnapshot();
-        Assert.Equal(20, recent.Length);
-        Assert.Contains("line 6", recent[0]);
-        Assert.Contains("line 25", recent[^1]);
-        Assert.Equal(25, logger.Entries.Count);
-        Assert.All(logger.Entries, e => Assert.Equal(LogLevel.Warning, e.Level));
+        var stdoutEntry = Assert.Single(entries, e => e.Message == $"Worker {pid}: post-ready stdout");
+        Assert.Equal(LogLevel.Information, stdoutEntry.Level);
+        Assert.DoesNotContain(entries, e => e.Message == $"Worker {pid}: ready");
+
+        var exitEntry = Assert.Single(entries,
+            e => e.Message.StartsWith($"Worker {pid} exited with code ", StringComparison.Ordinal));
+        Assert.Equal(LogLevel.Error, exitEntry.Level);
+        Assert.Equal($"Worker {pid} exited with code -1073741819 (0xC0000005)", exitEntry.Message);
     }
 
-    [Fact]
-    public void LogUnavailableFormatsNegativeNtStatusExitCodeAndRecentOutput()
+    [PlatformFact(include: PlatformFlags.Windows)]
+    public async Task ParentLogsZeroExitAtInformation()
     {
+        var scriptPath = WriteBatchScript("worker_ok.cmd",
+            "@echo off",
+            "echo ready",
+            "(echo clean shutdown)>&2",
+            "exit /b 0");
+
         var logger = new RecordingLogger();
-        var diagnostics = new WorkerDiagnostics(
-            7777,
-            logger,
-            () => new WorkerProcessSnapshot(
-                Pid: 7777,
-                HasExited: true,
-                ExitCode: unchecked((int)0xC0000005),
-                WorkingSetMb: null,
-                PrivateMemoryMb: null,
-                PeakWorkingSetMb: 1420.5,
-                PeakVirtualMb: 1998.2));
-        diagnostics.RecordOutput("stderr", "[NAPS2.WORKER:ERR] PANAS5078NW transfer error");
+        var factory = new WorkerFactory(scriptPath);
+        using var proc = factory.StartWorkerProcess(WorkerType.Native, logger);
+        var pid = proc.Id;
 
-        diagnostics.LogUnavailable("TwainScan",
-            new RpcException(new Status(StatusCode.Unavailable, "failed to connect to all addresses")));
+        await proc.WaitForExitAsync();
+        await logger.WaitForAsync(entries =>
+            entries.Any(e => e.Message == $"Worker {pid}: clean shutdown") &&
+            entries.Any(e => e.Message.StartsWith($"Worker {pid} exited with code ", StringComparison.Ordinal)),
+            LogWaitTimeout);
 
-        var entry = Assert.Single(logger.Entries, e => e.Message.Contains("Worker unavailable during TwainScan"));
-        Assert.Equal(LogLevel.Error, entry.Level);
-        Assert.Contains("pid=7777", entry.Message);
-        Assert.Contains("hasExited=True", entry.Message);
-        Assert.Contains("-1073741819 (0xC0000005)", entry.Message);
-        Assert.Contains("peakWorkingSetMB=1420.5", entry.Message);
-        Assert.Contains("peakVirtualMB=1998.2", entry.Message);
-        Assert.Contains("PANAS5078NW transfer error", entry.Message);
+        var entries = logger.Snapshot();
+        var stderrEntry = Assert.Single(entries, e => e.Message == $"Worker {pid}: clean shutdown");
+        Assert.Equal(LogLevel.Information, stderrEntry.Level);
+
+        var exitEntry = Assert.Single(entries,
+            e => e.Message.StartsWith($"Worker {pid} exited with code ", StringComparison.Ordinal));
+        Assert.Equal(LogLevel.Information, exitEntry.Level);
+        Assert.Equal($"Worker {pid} exited with code 0 (0x00000000)", exitEntry.Message);
     }
 
-    [Fact]
-    public void LogUnavailableDistinguishesAliveWorkerAndHandlesSnapshotFailure()
+    [PlatformFact(include: PlatformFlags.Windows)]
+    public async Task StartFailsWithoutHangingWhenWorkerExitsBeforeReadyAndForwardsStderr()
     {
+        var scriptPath = WriteBatchScript("worker_no_ready.cmd",
+            "@echo off",
+            "(",
+            "echo startup failure line 1",
+            "echo startup failure line 2",
+            ")>&2",
+            "exit /b 5");
+
         var logger = new RecordingLogger();
-        var aliveDiagnostics = new WorkerDiagnostics(
-            8888,
-            logger,
-            () => new WorkerProcessSnapshot(8888, false, null, 256.4, 180.1, 300.0, 512.0));
+        var factory = new WorkerFactory(scriptPath);
 
-        aliveDiagnostics.LogUnavailable("TwainScan",
-            new RpcException(new Status(StatusCode.Unavailable, "pipe broken")));
+        var ex = Assert.Throws<InvalidOperationException>(() =>
+            factory.StartWorkerProcess(WorkerType.Native, logger));
+        Assert.Equal("Unknown problem starting the worker.", ex.Message);
 
-        var aliveEntry = Assert.Single(logger.Entries);
-        Assert.Contains("hasExited=False", aliveEntry.Message);
-        Assert.Contains("exitCode=running", aliveEntry.Message);
-        Assert.Contains("workingSetMB=256.4", aliveEntry.Message);
+        await logger.WaitForAsync(entries =>
+            entries.Any(e => e.Message.EndsWith(": startup failure line 2", StringComparison.Ordinal)) &&
+            entries.Any(e => e.Message.Contains("exited with code 5 (0x00000005)", StringComparison.Ordinal)),
+            LogWaitTimeout);
 
-        var failingDiagnostics = new WorkerDiagnostics(
-            9999,
-            logger,
-            () => throw new InvalidOperationException("handle closed"));
-        failingDiagnostics.LogUnavailable("TwainGetCaps",
-            new RpcException(new Status(StatusCode.Unavailable, "eof")));
-
-        Assert.Equal(2, logger.Entries.Count);
-        Assert.Contains("pid=9999", logger.Entries[1].Message);
+        var entries = logger.Snapshot();
+        var exitEntry = Assert.Single(entries,
+            e => e.Message.Contains("exited with code 5 (0x00000005)", StringComparison.Ordinal));
+        Assert.Equal(LogLevel.Error, exitEntry.Level);
+        var pidToken = exitEntry.Message.Split(' ')[1];
+        Assert.Contains(entries, e => e.Level == LogLevel.Information && e.Message == $"Worker {pidToken}: startup failure line 1");
+        Assert.Contains(entries, e => e.Level == LogLevel.Information && e.Message == $"Worker {pidToken}: startup failure line 2");
     }
 
-    [Fact]
-    public void WorkerStderrLoggerFiltersBelowMinLevelAndFlushes()
-    {
-        using var writer = new StringWriter();
-        var logger = new WorkerStderrLogger(writer, LogLevel.Information);
-
-        logger.LogDebug("ignored debug");
-        logger.LogInformation("info message");
-        logger.LogError(new IOException("disk full"), "error message");
-
-        var lines = writer.ToString().Split(new[] { "\r\n", "\n" }, StringSplitOptions.RemoveEmptyEntries);
-        Assert.Equal(2, lines.Length);
-        Assert.StartsWith("[NAPS2.WORKER:INF] info message", lines[0]);
-        Assert.StartsWith("[NAPS2.WORKER:ERR] error message | System.IO.IOException: disk full", lines[1]);
-    }
-
-    [Fact]
-    public async Task TwainScanLogsWorkerDiagnosticsWhenPipeDropsUnexpectedly()
+    [PlatformFact(include: PlatformFlags.Windows)]
+    public async Task TwainScanThrowsWorkerCrashWithRpcExceptionWhenPipeDropsUnexpectedly()
     {
         var pipeName = $"WorkerDiagTests.{Path.GetRandomFileName()}";
-        var logger = new RecordingLogger();
-        var diagnostics = new WorkerDiagnostics(
-            54321,
-            logger,
-            () => new WorkerProcessSnapshot(54321, true, unchecked((int)0xE0434352), null, null, 1500.0, 2040.0));
-        diagnostics.RecordOutput("stderr", "[NAPS2.WORKER:ERR] simulated fatal crash");
-
         var serverTask = Task.Run(async () =>
         {
             using var pipe = new NamedPipeServerStream(
@@ -169,7 +150,7 @@ public class WorkerDiagnosticsTests : ContextualTests
             // Drop the pipe abruptly without sending gRPC trailers, matching a worker crash.
         });
 
-        var adapter = new WorkerServiceAdapter(new NamedPipeChannel(".", pipeName), diagnostics);
+        var adapter = new WorkerServiceAdapter(new NamedPipeChannel(".", pipeName));
         var twainEvents = Substitute.For<ITwainEvents>();
 
         var ex = await Assert.ThrowsAsync<ScanDriverUnknownException>(
@@ -177,16 +158,53 @@ public class WorkerDiagnosticsTests : ContextualTests
         await serverTask;
 
         Assert.Equal(PlatformCompat.System.WorkerCrashMessage, ex.Message);
-        var entry = Assert.Single(logger.Entries, e => e.Message.Contains("Worker unavailable during TwainScan"));
-        Assert.Contains("pid=54321", entry.Message);
-        Assert.Contains("0xE0434352", entry.Message);
-        Assert.Contains("peakVirtualMB=2040.0", entry.Message);
-        Assert.Contains("simulated fatal crash", entry.Message);
+        var rpcEx = Assert.IsType<RpcException>(ex.InnerException);
+        Assert.Equal(StatusCode.Unavailable, rpcEx.StatusCode);
+    }
+
+    [Fact]
+    public void WorkerStderrLoggerWritesDebugAndAboveAndIncludesException()
+    {
+        using var writer = new StringWriter();
+        var logger = new WorkerStderrLogger(writer);
+
+        Assert.False(logger.IsEnabled(LogLevel.Trace));
+        Assert.False(logger.IsEnabled(LogLevel.None));
+        Assert.True(logger.IsEnabled(LogLevel.Debug));
+
+        logger.LogTrace("ignored trace");
+        logger.Log(LogLevel.None, "ignored none");
+        logger.LogDebug("NAPS2.TW - Opening session");
+        logger.LogInformation("info message");
+        logger.LogWarning("warn message");
+        logger.LogError(new InvalidOperationException("first line\nsecond line"), "error message");
+        logger.LogCritical("critical message");
+
+        var output = writer.ToString();
+        Assert.DoesNotContain("ignored trace", output);
+        Assert.DoesNotContain("ignored none", output);
+
+        var lines = output.Split(["\r\n", "\n"], StringSplitOptions.None);
+        Assert.Contains("Debug: NAPS2.TW - Opening session", lines);
+        Assert.Contains("Information: info message", lines);
+        Assert.Contains("Warning: warn message", lines);
+        Assert.Contains("Error: error message", lines);
+        Assert.Contains("System.InvalidOperationException: first line", lines);
+        Assert.Contains("second line", lines);
+        Assert.Contains("Critical: critical message", lines);
+    }
+
+    private string WriteBatchScript(string fileName, params string[] lines)
+    {
+        var path = P(fileName);
+        File.WriteAllText(path, string.Join("\r\n", lines) + "\r\n");
+        return path;
     }
 
     private sealed class RecordingLogger : ILogger
     {
-        public List<(LogLevel Level, string Message)> Entries { get; } = [];
+        private readonly List<(LogLevel Level, string Message)> _entries = [];
+        private readonly SemaphoreSlim _signal = new(0);
 
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
 
@@ -199,9 +217,32 @@ public class WorkerDiagnosticsTests : ContextualTests
             Exception? exception,
             Func<TState, Exception?, string> formatter)
         {
-            lock (Entries)
+            lock (_entries)
             {
-                Entries.Add((logLevel, formatter(state, exception)));
+                _entries.Add((logLevel, formatter(state, exception)));
+            }
+            _signal.Release();
+        }
+
+        public List<(LogLevel Level, string Message)> Snapshot()
+        {
+            lock (_entries)
+            {
+                return [.. _entries];
+            }
+        }
+
+        public async Task WaitForAsync(Func<IReadOnlyList<(LogLevel Level, string Message)>, bool> condition,
+            TimeSpan timeout)
+        {
+            using var cts = new CancellationTokenSource(timeout);
+            while (true)
+            {
+                if (condition(Snapshot()))
+                {
+                    return;
+                }
+                await _signal.WaitAsync(cts.Token);
             }
         }
     }

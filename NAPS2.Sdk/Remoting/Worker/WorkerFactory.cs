@@ -71,7 +71,7 @@ internal class WorkerFactory : IWorkerFactory
     public string NativeWorkerExePath { get; }
     public string? WinX86WorkerExePath { get; }
 
-    private Process StartWorkerProcess(WorkerType workerType)
+    internal Process StartWorkerProcess(WorkerType workerType, ILogger logger)
     {
         var parentId = Process.GetCurrentProcess().Id;
         ProcessStartInfo startInfo;
@@ -87,7 +87,6 @@ internal class WorkerFactory : IWorkerFactory
                 Arguments = $"{parentId}",
                 RedirectStandardInput = true,
                 RedirectStandardOutput = true,
-                RedirectStandardError = true,
                 UseShellExecute = false
             };
         }
@@ -99,10 +98,10 @@ internal class WorkerFactory : IWorkerFactory
                 Arguments = $"worker {parentId}",
                 RedirectStandardInput = true,
                 RedirectStandardOutput = true,
-                RedirectStandardError = true,
                 UseShellExecute = false
             };
         }
+        startInfo.RedirectStandardError = true;
         foreach (var name in _environmentVariables.Keys)
         {
             startInfo.EnvironmentVariables[name] = _environmentVariables[name];
@@ -112,6 +111,17 @@ internal class WorkerFactory : IWorkerFactory
         {
             throw new Exception("Could not start worker process");
         }
+
+        var pid = proc.Id;
+        proc.Exited += (_, _) =>
+        {
+            var exitCode = proc.ExitCode;
+            var level = exitCode == 0 ? LogLevel.Information : LogLevel.Error;
+            logger.Log(level, "Worker {Pid} exited with code {ExitCode} (0x{ExitCodeHex:X8})",
+                pid, exitCode, unchecked((uint) exitCode));
+        };
+        proc.EnableRaisingEvents = true;
+        ForwardOutput(proc.StandardError, pid, logger).AssertNoAwait();
 
         if (PlatformCompat.System.CanUseWin32)
         {
@@ -136,23 +146,18 @@ internal class WorkerFactory : IWorkerFactory
 
         if (readyStr?.Trim() != "ready")
         {
-            var stderr = TryReadRemainingError(proc);
-            var detail = string.IsNullOrWhiteSpace(stderr) ? "" : $" Stderr: {stderr}";
-            throw new InvalidOperationException($"Unknown problem starting the worker.{detail}");
+            throw new InvalidOperationException("Unknown problem starting the worker.");
         }
 
+        ForwardOutput(proc.StandardOutput, pid, logger).AssertNoAwait();
         return proc;
     }
 
-    private static string TryReadRemainingError(Process proc)
+    private static async Task ForwardOutput(StreamReader reader, int pid, ILogger logger)
     {
-        try
+        while (await reader.ReadLineAsync().ConfigureAwait(false) is { } line)
         {
-            return proc.StandardError.ReadToEnd().Trim();
-        }
-        catch
-        {
-            return "";
+            logger.LogInformation("Worker {Pid}: {Line}", pid, line);
         }
     }
 
@@ -162,17 +167,14 @@ internal class WorkerFactory : IWorkerFactory
         {
             try
             {
-                var proc = StartWorkerProcess(workerType);
-                var diagnostics = new WorkerDiagnostics(proc, scanningContext.Logger);
-                diagnostics.StartDraining();
+                var proc = StartWorkerProcess(workerType, scanningContext.Logger);
                 var options = new NamedPipeChannelOptions
                 {
                     ConnectionTimeout = PIPE_CONNECTION_TIMEOUT
                 };
                 var pipeName = PipeNames.Get(string.Format(PIPE_NAME_FORMAT, proc.Id));
                 var channel = new NamedPipeChannel(".", pipeName, options);
-                var worker = new WorkerContext(scanningContext, workerType,
-                    new WorkerServiceAdapter(channel, diagnostics), proc);
+                var worker = new WorkerContext(scanningContext, workerType, new WorkerServiceAdapter(channel), proc);
                 lock (this)
                 {
                     if (!spare || !_stoppedSpares)
