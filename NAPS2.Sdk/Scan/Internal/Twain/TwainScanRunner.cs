@@ -130,7 +130,7 @@ internal class TwainScanRunner
 
     private void FinishWithError(Exception ex)
     {
-        _logger.LogDebug(ex, "NAPS2.TW - Finishing with error");
+        _logger.LogWarning(ex, "NAPS2.TW - Finishing with error");
         // If we're in state 5 or higher, we'll call ForceStepDown, which could potentially produce additional errors,
         // but what alternative is there?
         // If we're in state 4 or lower, this will just clean up the source/session.
@@ -191,7 +191,8 @@ internal class TwainScanRunner
 
     private void TransferError(object? sender, TransferErrorEventArgs e)
     {
-        _logger.LogDebug("NAPS2.TW - TransferError");
+        _logger.LogWarning("NAPS2.TW - TransferError: {ConditionCode}, exception: {Exception}",
+            e.SourceStatus.ConditionCode, e.Exception?.Message);
         FinishWithError(e.Exception ?? GetExceptionForStatus(e.SourceStatus));
     }
 

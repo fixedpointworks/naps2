@@ -30,4 +30,13 @@
     <ItemGroup>
         <None Remove="*.targets" />
     </ItemGroup>
+
+    <!-- LargeAddressAware 1.0.6 patches IntermediateAssembly (NAPS2.Worker.dll) after CoreCompile,
+         which PublishSingleFile overwrites with an unpatched singlefilehost.exe. Patch the final
+         published native executable after Publish so the 32-bit worker actually gets a 4 GB address space. -->
+    <Target Name="SetPublishedWorkerLargeAddressAware"
+            AfterTargets="Publish"
+            Condition="'$(LargeAddressAware)' == 'true' And Exists('$(PublishDir)$(AssemblyName).exe')">
+        <SetLargeAddressAware FilePath="$(PublishDir)$(AssemblyName).exe" />
+    </Target>
 </Project>

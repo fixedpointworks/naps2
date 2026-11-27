@@ -1,5 +1,6 @@
 using System.Threading;
 using GrpcDotNetNamedPipes;
+using Microsoft.Extensions.Logging;
 using NAPS2.ImportExport.Email.Mapi;
 using NAPS2.Platform.Windows;
 using NAPS2.Scan;
@@ -43,6 +44,8 @@ public static class WorkerServer
             var server =
                 new NamedPipeServer(
                     PipeNames.Get(string.Format(WorkerFactory.PIPE_NAME_FORMAT, Process.GetCurrentProcess().Id)));
+            server.Error += (_, args) =>
+                scanningContext.Logger.LogError(args.Error, "Worker named pipe server error");
             var serviceImpl = new WorkerServiceImpl(scanningContext,
                 new ThumbnailRenderer(scanningContext.ImageContext), new StubMapiWrapper(),
 #if MAC
@@ -66,6 +69,7 @@ public static class WorkerServer
         }
         catch (Exception ex)
         {
+            scanningContext.Logger.LogError(ex, "Worker server fatal error");
             Console.WriteLine(@"error");
             Console.WriteLine(ex.ToString());
             throw;

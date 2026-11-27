@@ -87,6 +87,7 @@ internal class WorkerFactory : IWorkerFactory
                 Arguments = $"{parentId}",
                 RedirectStandardInput = true,
                 RedirectStandardOutput = true,
+                RedirectStandardError = true,
                 UseShellExecute = false
             };
         }
@@ -98,6 +99,7 @@ internal class WorkerFactory : IWorkerFactory
                 Arguments = $"worker {parentId}",
                 RedirectStandardInput = true,
                 RedirectStandardOutput = true,
+                RedirectStandardError = true,
                 UseShellExecute = false
             };
         }
@@ -125,8 +127,6 @@ internal class WorkerFactory : IWorkerFactory
             }
         }
 
-        // TODO: Since we set RedirectStandardOutput, we should consume stdout to prevent the buffer from filling up and
-        // stalling the worker process
         var readyStr = proc.StandardOutput.ReadLine();
         if (readyStr?.Trim() == "error")
         {
@@ -136,10 +136,24 @@ internal class WorkerFactory : IWorkerFactory
 
         if (readyStr?.Trim() != "ready")
         {
-            throw new InvalidOperationException("Unknown problem starting the worker.");
+            var stderr = TryReadRemainingError(proc);
+            var detail = string.IsNullOrWhiteSpace(stderr) ? "" : $" Stderr: {stderr}";
+            throw new InvalidOperationException($"Unknown problem starting the worker.{detail}");
         }
 
         return proc;
+    }
+
+    private static string TryReadRemainingError(Process proc)
+    {
+        try
+        {
+            return proc.StandardError.ReadToEnd().Trim();
+        }
+        catch
+        {
+            return "";
+        }
     }
 
     private void StartWorkerService(ScanningContext scanningContext, WorkerType workerType, bool spare)
@@ -149,13 +163,16 @@ internal class WorkerFactory : IWorkerFactory
             try
             {
                 var proc = StartWorkerProcess(workerType);
+                var diagnostics = new WorkerDiagnostics(proc, scanningContext.Logger);
+                diagnostics.StartDraining();
                 var options = new NamedPipeChannelOptions
                 {
                     ConnectionTimeout = PIPE_CONNECTION_TIMEOUT
                 };
                 var pipeName = PipeNames.Get(string.Format(PIPE_NAME_FORMAT, proc.Id));
                 var channel = new NamedPipeChannel(".", pipeName, options);
-                var worker = new WorkerContext(scanningContext, workerType, new WorkerServiceAdapter(channel), proc);
+                var worker = new WorkerContext(scanningContext, workerType,
+                    new WorkerServiceAdapter(channel, diagnostics), proc);
                 lock (this)
                 {
                     if (!spare || !_stoppedSpares)

@@ -14,10 +14,18 @@ namespace NAPS2.Remoting.Worker;
 internal class WorkerServiceAdapter
 {
     private readonly WorkerService.WorkerServiceClient _client;
+    private readonly WorkerDiagnostics? _diagnostics;
 
-    public WorkerServiceAdapter(CallInvoker callInvoker)
+    public WorkerServiceAdapter(CallInvoker callInvoker, WorkerDiagnostics? diagnostics = null)
     {
         _client = new WorkerService.WorkerServiceClient(callInvoker);
+        _diagnostics = diagnostics;
+    }
+
+    private ScanDriverUnknownException HandleUnavailable(string operation, RpcException ex)
+    {
+        _diagnostics?.LogUnavailable(operation, ex);
+        return new ScanDriverUnknownException(PlatformCompat.System.WorkerCrashMessage);
     }
 
     public void Init(string? recoveryFolderPath)
@@ -63,7 +71,7 @@ internal class WorkerServiceAdapter
         {
             if (ex.StatusCode == StatusCode.Unavailable)
             {
-                throw new ScanDriverUnknownException(PlatformCompat.System.WorkerCrashMessage);
+                throw HandleUnavailable(nameof(GetDevices), ex);
             }
             if (ex.Status.StatusCode != StatusCode.Cancelled)
             {
@@ -85,7 +93,7 @@ internal class WorkerServiceAdapter
         {
             if (ex.StatusCode == StatusCode.Unavailable)
             {
-                throw new ScanDriverUnknownException(PlatformCompat.System.WorkerCrashMessage);
+                throw HandleUnavailable(nameof(GetCaps), ex);
             }
             throw;
         }
@@ -129,7 +137,7 @@ internal class WorkerServiceAdapter
         {
             if (ex.StatusCode == StatusCode.Unavailable)
             {
-                throw new ScanDriverUnknownException(PlatformCompat.System.WorkerCrashMessage);
+                throw HandleUnavailable(nameof(Scan), ex);
             }
             if (ex.StatusCode != StatusCode.Cancelled)
             {
@@ -220,7 +228,7 @@ internal class WorkerServiceAdapter
         {
             if (ex.StatusCode == StatusCode.Unavailable)
             {
-                throw new ScanDriverUnknownException(PlatformCompat.System.WorkerCrashMessage);
+                throw HandleUnavailable(nameof(TwainScan), ex);
             }
             if (ex.StatusCode != StatusCode.Cancelled)
             {
@@ -242,7 +250,7 @@ internal class WorkerServiceAdapter
         {
             if (ex.StatusCode == StatusCode.Unavailable)
             {
-                throw new ScanDriverUnknownException(PlatformCompat.System.WorkerCrashMessage);
+                throw HandleUnavailable(nameof(TwainGetDeviceList), ex);
             }
             throw;
         }
@@ -261,7 +269,7 @@ internal class WorkerServiceAdapter
         {
             if (ex.StatusCode == StatusCode.Unavailable)
             {
-                throw new ScanDriverUnknownException(PlatformCompat.System.WorkerCrashMessage);
+                throw HandleUnavailable(nameof(TwainGetCaps), ex);
             }
             throw;
         }
