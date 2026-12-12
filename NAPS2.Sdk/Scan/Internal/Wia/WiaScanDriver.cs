@@ -57,13 +57,22 @@ internal class WiaScanDriver : IScanDriver
                 var feeder = items.FirstOrDefault(x => x.Name() == "Feeder");
                 var flatbedCaps = flatbed != null ? GetItemCaps(device, flatbed, true) : null;
                 var feederCaps = feeder != null ? GetItemCaps(device, feeder, false) : null;
+                var supportsFlatbed = device.SupportsFlatbed();
+                var supportsFeeder = device.SupportsFeeder();
+                var supportsDuplex = device.SupportsDuplex();
+                var fallbackItem = items.FirstOrDefault();
+                var supportsAutoPageSize = SupportsAutoPageSize(
+                    device.Version,
+                    supportsFlatbed, supportsFeeder, supportsDuplex,
+                    () => GetPageSizeValues(flatbed ?? fallbackItem),
+                    () => GetPageSizeValues(feeder ?? fallbackItem));
                 return GetWiaScanCaps(
                     device.Properties.GetOrNull(WiaPropertyId.DIP_VEND_DESC)?.Value as string,
                     device.Properties.GetOrNull(WiaPropertyId.DIP_DEV_DESC)?.Value as string,
                     device.Version,
-                    device.SupportsFlatbed(), device.SupportsFeeder(), device.SupportsDuplex(),
+                    supportsFlatbed, supportsFeeder, supportsDuplex,
                     flatbedCaps, feederCaps,
-                    feeder != null && SupportsAutoPageSize(device, feeder));
+                    supportsAutoPageSize);
             }
             catch (WiaException e)
             {
@@ -104,8 +113,18 @@ internal class WiaScanDriver : IScanDriver
         };
     }
 
+    private static object[]? GetPageSizeValues(WiaItem? item) =>
+        item?.Properties.GetOrNull(WiaIpsPageSize)?.Attributes.Values;
+
     private static bool SupportsAutoPageSize(WiaDevice device, WiaItem item) =>
-        SupportsAutoPageSize(device.Version, item.Properties.GetOrNull(WiaIpsPageSize)?.Attributes.Values);
+        SupportsAutoPageSize(device.Version, GetPageSizeValues(item));
+
+    internal static bool SupportsAutoPageSize(WiaVersion version,
+        bool supportsFlatbed, bool supportsFeeder, bool supportsDuplex,
+        Func<object[]?> getFlatbedPageSizes, Func<object[]?> getFeederPageSizes) =>
+        version == WiaVersion.Wia20 &&
+        ((supportsFlatbed && SupportsAutoPageSize(version, getFlatbedPageSizes())) ||
+         ((supportsFeeder || supportsDuplex) && SupportsAutoPageSize(version, getFeederPageSizes())));
 
     internal static bool SupportsAutoPageSize(WiaVersion version, object[]? validValues) =>
         version == WiaVersion.Wia20 && validValues?.Contains(WiaPageAuto) == true;

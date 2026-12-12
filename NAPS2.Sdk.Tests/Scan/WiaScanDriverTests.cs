@@ -81,4 +81,42 @@ public class WiaScanDriverTests : ContextualTests
         Assert.Null(caps.FeederCaps);
         Assert.Null(caps.DuplexCaps);
     }
+
+    [Theory]
+    [InlineData(WiaVersion.Wia20, true, false, false, new[] { 100 }, new[] { 0 }, true, 1, 0)]
+    [InlineData(WiaVersion.Wia20, false, true, false, new[] { 0 }, new[] { 100 }, true, 0, 1)]
+    [InlineData(WiaVersion.Wia20, false, false, true, new[] { 0 }, new[] { 100 }, true, 0, 1)]
+    [InlineData(WiaVersion.Wia20, true, true, false, new[] { 100 }, new[] { 0 }, true, 1, 0)]
+    [InlineData(WiaVersion.Wia20, true, true, false, new[] { 0 }, new[] { 100 }, true, 1, 1)]
+    [InlineData(WiaVersion.Wia20, true, true, true, new[] { 0 }, new[] { 1 }, false, 1, 1)]
+    [InlineData(WiaVersion.Wia20, true, true, true, null, null, false, 1, 1)]
+    [InlineData(WiaVersion.Wia20, false, true, false, new[] { 100 }, new[] { 0 }, false, 0, 1)]
+    [InlineData(WiaVersion.Wia20, true, false, false, new[] { 0 }, new[] { 100 }, false, 1, 0)]
+    [InlineData(WiaVersion.Wia20, false, false, false, new[] { 100 }, new[] { 100 }, false, 0, 0)]
+    [InlineData(WiaVersion.Wia10, true, true, true, new[] { 100 }, new[] { 100 }, false, 0, 0)]
+    public void SupportsAutoPageSize_AggregatesAcrossSupportedSources(
+        WiaVersion version,
+        bool supportsFlatbed, bool supportsFeeder, bool supportsDuplex,
+        int[] flatbedPageSizes, int[] feederPageSizes,
+        bool expected, int expectedFlatbedReads, int expectedFeederReads)
+    {
+        int flatbedReads = 0;
+        int feederReads = 0;
+        var actual = WiaScanDriver.SupportsAutoPageSize(version,
+            supportsFlatbed, supportsFeeder, supportsDuplex,
+            () =>
+            {
+                flatbedReads++;
+                return flatbedPageSizes?.Cast<object>().ToArray();
+            },
+            () =>
+            {
+                feederReads++;
+                return feederPageSizes?.Cast<object>().ToArray();
+            });
+
+        Assert.Equal(expected, actual);
+        Assert.Equal(expectedFlatbedReads, flatbedReads);
+        Assert.Equal(expectedFeederReads, feederReads);
+    }
 }

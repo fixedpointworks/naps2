@@ -33,111 +33,121 @@ internal class RemotePostProcessor : IRemotePostProcessor
     public ProcessedImage? PostProcess(IMemoryImage image, ScanOptions options,
         PostProcessingContext postProcessingContext)
     {
-        image = DoInitialTransforms(image, options);
-        if (options.ExcludeBlankPages)
+        PostProcessingPage? page = null;
+        try
         {
-            var op = new BlankDetectionImageOp(options.BlankPageWhiteThreshold, options.BlankPageCoverageThreshold);
-            op.Perform(image);
-            if (op.IsBlank)
+            DoInitialTransforms(ref image, options);
+            if (options.ExcludeBlankPages)
             {
-                // TODO: Consider annotating the image as blank via postprocessingdata rather than excluding here
-                // TODO: In theory we might want to add some functionality to allow the user to correct blank detection
+                var op = new BlankDetectionImageOp(options.BlankPageWhiteThreshold, options.BlankPageCoverageThreshold);
+                op.Perform(image);
+                if (op.IsBlank)
+                {
+                    // TODO: Consider annotating the image as blank via postprocessingdata rather than excluding here
+                    // TODO: In theory we might want to add some functionality to allow the user to correct blank detection
+                    return null;
+                }
+            }
+
+            var pageSize = GetPageSize(image, options);
+            var processedImage = _scanningContext.CreateProcessedImage(
+                image, options.MaxQuality, options.Quality, pageSize);
+            page = new PostProcessingPage(processedImage, image);
+        }
+        finally
+        {
+            if (page == null)
+            {
                 image.Dispose();
-                return null;
             }
         }
 
-        var pageSize = options.AutoPageSize
-            ? new PageSize(image.Width / (decimal) image.HorizontalResolution,
-                image.Height / (decimal) image.VerticalResolution, PageSizeUnit.Inch)
-            : options.PageSize;
-        using var page = new PostProcessingPage(
-            _scanningContext.CreateProcessedImage(image, options.MaxQuality, options.Quality, pageSize),
-            image);
-        DoRevertibleTransforms(page, options, postProcessingContext);
-        postProcessingContext.TempPath = SaveForBackgroundOcr(page, options);
-        if (options.ThumbnailSize.HasValue)
+        using (page)
         {
-            // This is done last as it consumes the rendered image
-            page.SetPostProcessingData(page.ProcessedImage.PostProcessingData with
+            DoRevertibleTransforms(page, options, postProcessingContext);
+            postProcessingContext.TempPath = SaveForBackgroundOcr(page, options);
+            if (options.ThumbnailSize.HasValue)
             {
-                ThumbnailTransformState = page.ProcessedImage.TransformState,
-                Thumbnail = page.TakeRendered().PerformTransform(new ThumbnailTransform(options.ThumbnailSize.Value))
-            });
+                // This is done last as it consumes the rendered image
+                page.SetPostProcessingData(page.ProcessedImage.PostProcessingData with
+                {
+                    ThumbnailTransformState = page.ProcessedImage.TransformState,
+                    Thumbnail = page.TakeRendered().PerformTransform(new ThumbnailTransform(options.ThumbnailSize.Value))
+                });
+            }
+            return page.ProcessedImage;
         }
-        return page.ProcessedImage;
     }
 
-    private IMemoryImage DoInitialTransforms(IMemoryImage original, ScanOptions options)
+    private PageSize? GetPageSize(IMemoryImage image, ScanOptions options)
+    {
+        if (!options.AutoPageSize)
+        {
+            return options.PageSize;
+        }
+        if (!HasValidResolution(image.HorizontalResolution) || !HasValidResolution(image.VerticalResolution))
+        {
+            _logger.LogDebug("Skipping AutoPageSize metadata as there is no resolution data");
+            return null;
+        }
+        return new PageSize(
+            image.Width / (decimal) image.HorizontalResolution,
+            image.Height / (decimal) image.VerticalResolution,
+            PageSizeUnit.Inch);
+    }
+
+    private static bool HasValidResolution(float resolution) =>
+        resolution > 0 && !float.IsInfinity(resolution);
+
+    private void DoInitialTransforms(ref IMemoryImage image, ScanOptions options)
     {
         if (!options.UseNativeUI && options.BitDepth == BitDepth.BlackAndWhite)
         {
             // Ensure we actually have a black & white image (this is a no-op if we already do)
-            original = original.PerformTransform(new BlackWhiteTransform(-options.Brightness));
+            image = image.PerformTransform(new BlackWhiteTransform(-options.Brightness));
         }
 
-        var scaled = original;
-        if (!options.UseNativeUI && (options.StretchToPageSize || options.CropToPageSize))
+        if (!options.UseNativeUI && !options.AutoPageSize && (options.StretchToPageSize || options.CropToPageSize))
         {
-            scaled = CropAndStretch(original, options, scaled);
+            image = CropAndStretch(image, options);
         }
 
         if (!options.UseNativeUI && options.ScaleRatio > 1)
         {
             var scaleFactor = 1.0 / options.ScaleRatio;
-            scaled = scaled.PerformTransform(new ScaleTransform(scaleFactor));
+            image = image.PerformTransform(new ScaleTransform(scaleFactor));
         }
-
-        return scaled;
     }
 
-    private IMemoryImage CropAndStretch(IMemoryImage original, ScanOptions options, IMemoryImage scaled)
+    private IMemoryImage CropAndStretch(IMemoryImage image, ScanOptions options)
     {
-        if (original.HorizontalResolution <= 0 || original.VerticalResolution <= 0)
+        if (!HasValidResolution(image.HorizontalResolution) || !HasValidResolution(image.VerticalResolution))
         {
             _logger.LogDebug("Skipping StretchToPageSize/CropToPageSize as there is no resolution data");
-            return scaled;
+            return image;
         }
 
-        float width = original.Width / original.HorizontalResolution;
-        float height = original.Height / original.VerticalResolution;
+        float width = image.Width / image.HorizontalResolution;
+        float height = image.Height / image.VerticalResolution;
+        decimal targetWidth = options.PageSize!.WidthInInches;
+        decimal targetHeight = options.PageSize.HeightInInches;
+        if ((targetWidth > targetHeight) ^ (width > height))
+        {
+            (targetWidth, targetHeight) = (targetHeight, targetWidth);
+        }
 
-        if ((options.PageSize!.Width > options.PageSize.Height) ^ (width > height))
+        if (options.CropToPageSize)
         {
-            if (options.CropToPageSize)
-            {
-                scaled = scaled.PerformTransform(new CropTransform(
-                    0,
-                    (int) ((width - (float) options.PageSize.HeightInInches) * original.HorizontalResolution),
-                    0,
-                    (int) ((height - (float) options.PageSize.WidthInInches) * original.VerticalResolution)
-                ));
-            }
-            else
-            {
-                scaled.SetResolution((float) (original.Width / options.PageSize.HeightInInches),
-                    (float) (original.Height / options.PageSize.WidthInInches));
-            }
+            return image.PerformTransform(new CropTransform(
+                0,
+                (int) ((width - (float) targetWidth) * image.HorizontalResolution),
+                0,
+                (int) ((height - (float) targetHeight) * image.VerticalResolution)
+            ));
         }
-        else
-        {
-            if (options.CropToPageSize)
-            {
-                scaled = scaled.PerformTransform(new CropTransform
-                (
-                    0,
-                    (int) ((width - (float) options.PageSize.WidthInInches) * original.HorizontalResolution),
-                    0,
-                    (int) ((height - (float) options.PageSize.HeightInInches) * original.VerticalResolution)
-                ));
-            }
-            else
-            {
-                scaled.SetResolution((float) (original.Width / options.PageSize.WidthInInches),
-                    (float) (original.Height / options.PageSize.HeightInInches));
-            }
-        }
-        return scaled;
+
+        image.SetResolution((float) (image.Width / targetWidth), (float) (image.Height / targetHeight));
+        return image;
     }
 
     // TODO: This is more than just transforms.
