@@ -13,7 +13,6 @@ public class ScanOptionsSerializationTests
     {
         var original = new ScanOptions
         {
-            Driver = Driver.Twain,
             AutoPageSize = autoPageSize,
             RotateDegrees = -90,
             FlipDuplexedPages = true
