@@ -85,7 +85,7 @@ internal class RemotePostProcessor : IRemotePostProcessor
         {
             return options.PageSize;
         }
-        if (!HasValidResolution(image.HorizontalResolution) || !HasValidResolution(image.VerticalResolution))
+        if (!HasValidResolution(image))
         {
             _logger.LogDebug("Skipping AutoPageSize metadata as there is no resolution data");
             return null;
@@ -96,8 +96,9 @@ internal class RemotePostProcessor : IRemotePostProcessor
             PageSizeUnit.Inch);
     }
 
-    private static bool HasValidResolution(float resolution) =>
-        resolution > 0 && !float.IsInfinity(resolution);
+    private static bool HasValidResolution(IMemoryImage image) =>
+        image.HorizontalResolution is > 0 and < float.PositiveInfinity &&
+        image.VerticalResolution is > 0 and < float.PositiveInfinity;
 
     private void DoInitialTransforms(ref IMemoryImage image, ScanOptions options)
     {
@@ -121,7 +122,7 @@ internal class RemotePostProcessor : IRemotePostProcessor
 
     private IMemoryImage CropAndStretch(IMemoryImage image, ScanOptions options)
     {
-        if (!HasValidResolution(image.HorizontalResolution) || !HasValidResolution(image.VerticalResolution))
+        if (!HasValidResolution(image))
         {
             _logger.LogDebug("Skipping StretchToPageSize/CropToPageSize as there is no resolution data");
             return image;
