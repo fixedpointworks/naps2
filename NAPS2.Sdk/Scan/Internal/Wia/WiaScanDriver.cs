@@ -523,13 +523,13 @@ internal class WiaScanDriver : IScanDriver
                 int pagemaxwidth = scanArea.WidthInThousandthsOfAnInch * xRes / 1000;
                 int pagemaxheight = scanArea.HeightInThousandthsOfAnInch * yRes / 1000;
 
+                pageWidth = pageWidth < pagemaxwidth ? pageWidth : pagemaxwidth;
+                pageHeight = pageHeight < pagemaxheight ? pageHeight : pagemaxheight;
+
                 if (_options.PageAlign == HorizontalAlign.Center)
                     horizontalPos = (pagemaxwidth - pageWidth) / 2;
                 else if (_options.PageAlign == HorizontalAlign.Left)
                     horizontalPos = (pagemaxwidth - pageWidth);
-
-                pageWidth = pageWidth < pagemaxwidth ? pageWidth : pagemaxwidth;
-                pageHeight = pageHeight < pagemaxheight ? pageHeight : pagemaxheight;
             }
             else
             {

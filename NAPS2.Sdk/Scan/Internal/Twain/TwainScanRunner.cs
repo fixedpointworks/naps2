@@ -423,6 +423,8 @@ internal class TwainScanRunner
             horizontalOffset = (pageMaxWidth - pageWidth) / 2;
         else if (_options.PageAlign == HorizontalAlign.Left)
             horizontalOffset = (pageMaxWidth - pageWidth);
+        // Some drivers report a physical width slightly under the page width and reject a negative offset
+        horizontalOffset = Math.Max(0, horizontalOffset);
 
         source.Capabilities.ICapUnits.SetValue(Unit.Inches);
         source.DGImage.ImageLayout.Get(out TWImageLayout imageLayout);
