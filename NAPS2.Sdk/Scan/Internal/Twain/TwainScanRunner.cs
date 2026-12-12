@@ -384,6 +384,35 @@ internal class TwainScanRunner
         }
 
         // Page Size, Horizontal Align
+        ConfigurePageSize(source);
+
+        // Brightness, Contrast
+        // Conveniently, the range of values used in settings (-1000 to +1000) is the same range TWAIN supports
+        if (!_options.BrightnessContrastAfterScan)
+        {
+            source.Capabilities.ICapBrightness.SetValue(_options.Brightness);
+            source.Capabilities.ICapContrast.SetValue(_options.Contrast);
+        }
+
+        // Resolution
+        SetClosest(source.Capabilities.ICapXResolution, _options.Dpi);
+        SetClosest(source.Capabilities.ICapYResolution, _options.Dpi);
+    }
+
+    private void ConfigurePageSize(DataSource source)
+    {
+        if (_options.AutoPageSize)
+        {
+            var result = source.Capabilities.ICapAutomaticBorderDetection.SetValue(BoolType.True);
+            if (result != ReturnCode.Success)
+            {
+                throw new DeviceException(
+                    $"TWAIN automatic page size requires automatic border detection (ICAP_AUTOMATICBORDERDETECTION); driver rejected it: {result}");
+            }
+            source.Capabilities.ICapAutomaticDeskew.SetValue(BoolType.True);
+            return;
+        }
+
         float pageWidth = _options.PageSize!.WidthInThousandthsOfAnInch / 1000.0f;
         float pageHeight = _options.PageSize.HeightInThousandthsOfAnInch / 1000.0f;
         var pageMaxWidthFixed = source.Capabilities.ICapPhysicalWidth.GetCurrent();
@@ -405,18 +434,6 @@ internal class TwainScanRunner
             Bottom = pageHeight
         };
         source.DGImage.ImageLayout.Set(imageLayout);
-
-        // Brightness, Contrast
-        // Conveniently, the range of values used in settings (-1000 to +1000) is the same range TWAIN supports
-        if (!_options.BrightnessContrastAfterScan)
-        {
-            source.Capabilities.ICapBrightness.SetValue(_options.Brightness);
-            source.Capabilities.ICapContrast.SetValue(_options.Contrast);
-        }
-
-        // Resolution
-        SetClosest(source.Capabilities.ICapXResolution, _options.Dpi);
-        SetClosest(source.Capabilities.ICapYResolution, _options.Dpi);
     }
 
     private void SetClosest(ICapWrapper<TWFix32> cap, int value)

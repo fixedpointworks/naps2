@@ -41,6 +41,11 @@ public class ScanOptions
     /// </summary>
     public PageSize? PageSize { get; set; }
 
+    /// <summary>
+    /// Let the TWAIN or WIA driver detect each page's size instead of supplying fixed geometry.
+    /// </summary>
+    public bool AutoPageSize { get; set; }
+
     // TODO: Use this as threshold for B/W scans
     /// <summary>
     /// A brightness adjustment to be used for the scan, in the range -1000 (all black) to +1000 (all white).

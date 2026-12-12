@@ -11,6 +11,9 @@ namespace NAPS2.Scan.Internal.Wia;
 [System.Runtime.Versioning.SupportedOSPlatform("windows")]
 internal class WiaScanDriver : IScanDriver
 {
+    private const int WiaIpsPageSize = 3097;
+    private const int WiaPageAuto = 100;
+
     private readonly ScanningContext _scanningContext;
 
     public WiaScanDriver(ScanningContext scanningContext)
@@ -59,7 +62,8 @@ internal class WiaScanDriver : IScanDriver
                     device.Properties.GetOrNull(WiaPropertyId.DIP_DEV_DESC)?.Value as string,
                     device.Version,
                     device.SupportsFlatbed(), device.SupportsFeeder(), device.SupportsDuplex(),
-                    flatbedCaps, feederCaps);
+                    flatbedCaps, feederCaps,
+                    feeder != null && SupportsAutoPageSize(device, feeder));
             }
             catch (WiaException e)
             {
@@ -71,7 +75,7 @@ internal class WiaScanDriver : IScanDriver
 
     internal ScanCaps GetWiaScanCaps(string? manufacturer, string? model, WiaVersion wiaVersion,
         bool supportsFlatbed, bool supportsFeeder, bool supportsDuplex,
-        PerSourceCaps? flatbedCaps, PerSourceCaps? feederCaps)
+        PerSourceCaps? flatbedCaps, PerSourceCaps? feederCaps, bool supportsAutoPageSize)
     {
         return new ScanCaps
         {
@@ -93,11 +97,18 @@ internal class WiaScanDriver : IScanDriver
                 SupportsDuplex = supportsDuplex,
                 CanCheckIfFeederHasPaper = true
             },
+            SupportsAutoPageSize = supportsAutoPageSize,
             FlatbedCaps = supportsFlatbed ? flatbedCaps : null,
             FeederCaps = supportsFeeder ? feederCaps : null,
             DuplexCaps = supportsDuplex ? feederCaps : null
         };
     }
+
+    private static bool SupportsAutoPageSize(WiaDevice device, WiaItem item) =>
+        SupportsAutoPageSize(device.Version, item.Properties.GetOrNull(WiaIpsPageSize)?.Attributes.Values);
+
+    internal static bool SupportsAutoPageSize(WiaVersion version, object[]? validValues) =>
+        version == WiaVersion.Wia20 && validValues?.Contains(WiaPageAuto) == true;
 
     private PerSourceCaps GetItemCaps(WiaDevice device, WiaItem item, bool flatbed)
     {
@@ -145,7 +156,7 @@ internal class WiaScanDriver : IScanDriver
                     (e.ErrorCode == Hresult.E_INVALIDARG &&
                      version == WiaVersion.Default &&
                      NativeWiaObject.DefaultWiaVersion == WiaVersion.Wia20
-                     && !options.UseNativeUI)
+                     && !options.UseNativeUI && !options.AutoPageSize)
                 {
                     _scanningContext.Logger.LogDebug("Falling back to WIA 1.0 due to E_INVALIDARG");
                     await context.Scan(WiaVersion.Wia10);
@@ -464,6 +475,25 @@ internal class WiaScanDriver : IScanDriver
                 _logger.LogDebug($"Correcting DPI from {_options.Dpi}x{_options.Dpi} to {xRes}x{yRes}");
             }
 
+            ConfigurePageSize(device, item, xRes, yRes);
+
+            if (!_options.BrightnessContrastAfterScan)
+            {
+                SafeSetPropertyRange(item, WiaPropertyId.IPS_CONTRAST, _options.Contrast, -1000, 1000);
+                SafeSetPropertyRange(item, WiaPropertyId.IPS_BRIGHTNESS, _options.Brightness, -1000, 1000);
+            }
+        }
+
+        private void ConfigurePageSize(WiaDevice device, WiaItem item, int xRes, int yRes)
+        {
+            if (_options.AutoPageSize)
+            {
+                if (!SupportsAutoPageSize(device, item))
+                    throw new DeviceException("WIA automatic page size is not supported by this source.");
+                item.Properties[WiaIpsPageSize].Value = WiaPageAuto;
+                return;
+            }
+
             int pageWidth = _options.PageSize!.WidthInThousandthsOfAnInch * xRes / 1000;
             int pageHeight = _options.PageSize.HeightInThousandthsOfAnInch * yRes / 1000;
 
@@ -487,23 +517,10 @@ internal class WiaScanDriver : IScanDriver
                 _logger.LogDebug("Could not determine WIA scan area");
             }
 
-            if (_options.WiaOptions.OffsetWidth)
-            {
-                SafeSetProperty(item, WiaPropertyId.IPS_XEXTENT, pageWidth + horizontalPos);
-                SafeSetProperty(item, WiaPropertyId.IPS_XPOS, horizontalPos);
-            }
-            else
-            {
-                SafeSetProperty(item, WiaPropertyId.IPS_XEXTENT, pageWidth);
-                SafeSetProperty(item, WiaPropertyId.IPS_XPOS, horizontalPos);
-            }
+            SafeSetProperty(item, WiaPropertyId.IPS_XEXTENT,
+                pageWidth + (_options.WiaOptions.OffsetWidth ? horizontalPos : 0));
+            SafeSetProperty(item, WiaPropertyId.IPS_XPOS, horizontalPos);
             SafeSetProperty(item, WiaPropertyId.IPS_YEXTENT, pageHeight);
-
-            if (!_options.BrightnessContrastAfterScan)
-            {
-                SafeSetPropertyRange(item, WiaPropertyId.IPS_CONTRAST, _options.Contrast, -1000, 1000);
-                SafeSetPropertyRange(item, WiaPropertyId.IPS_BRIGHTNESS, _options.Brightness, -1000, 1000);
-            }
         }
 
         private void SafeSetProperty(WiaItemBase item, int propId, int value)

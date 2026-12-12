@@ -47,8 +47,12 @@ internal class RemotePostProcessor : IRemotePostProcessor
             }
         }
 
+        var pageSize = options.AutoPageSize
+            ? new PageSize(image.Width / (decimal) image.HorizontalResolution,
+                image.Height / (decimal) image.VerticalResolution, PageSizeUnit.Inch)
+            : options.PageSize;
         using var page = new PostProcessingPage(
-            _scanningContext.CreateProcessedImage(image, options.MaxQuality, options.Quality, options.PageSize),
+            _scanningContext.CreateProcessedImage(image, options.MaxQuality, options.Quality, pageSize),
             image);
         DoRevertibleTransforms(page, options, postProcessingContext);
         postProcessingContext.TempPath = SaveForBackgroundOcr(page, options);

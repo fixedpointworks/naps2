@@ -15,13 +15,23 @@ public class WiaScanDriverTests : ContextualTests
     }
 
     [Theory]
+    [InlineData(WiaVersion.Wia20, new[] { 100 }, true)]
+    [InlineData(WiaVersion.Wia20, new[] { 0, 1 }, false)]
+    [InlineData(WiaVersion.Wia20, null, false)]
+    [InlineData(WiaVersion.Wia10, new[] { 100 }, false)]
+    public void AutoPageSizeRequiresWia20PageAuto(WiaVersion version, int[] pageSizes, bool supported)
+    {
+        Assert.Equal(supported, WiaScanDriver.SupportsAutoPageSize(version, pageSizes?.Cast<object>().ToArray()));
+    }
+
+    [Theory]
     [InlineData(WiaVersion.Wia10, "1.0")]
     [InlineData(WiaVersion.Wia20, "2.0")]
     [InlineData(WiaVersion.Default, null)]     // Edge case: default/unspecified WIA version
     public void GetWiaScanCaps_SetsProtocolVersionFromWiaVersion(WiaVersion wiaVersion, string expected)
     {
         var caps = _driver.GetWiaScanCaps("Naps2", "Scanner 3000", wiaVersion,
-            false, false, false, null, null);
+            false, false, false, null, null, false);
 
         Assert.Equal(expected, caps.MetadataCaps!.ProtocolVersion);
     }
@@ -30,7 +40,7 @@ public class WiaScanDriverTests : ContextualTests
     public void GetWiaScanCaps_MapsManufacturerAndModel()
     {
         var caps = _driver.GetWiaScanCaps("Naps2", "Scanner 3000", WiaVersion.Wia20,
-            false, false, false, null, null);
+            false, false, false, null, null, false);
 
         Assert.Equal("Naps2", caps.MetadataCaps!.Manufacturer);
         Assert.Equal("Scanner 3000", caps.MetadataCaps!.Model);
@@ -43,11 +53,12 @@ public class WiaScanDriverTests : ContextualTests
         var feederCaps = new PerSourceCaps();
 
         var caps = _driver.GetWiaScanCaps(null, null, WiaVersion.Wia20,
-            true, true, true, flatbedCaps, feederCaps);
+            true, true, true, flatbedCaps, feederCaps, true);
 
         Assert.True(caps.PaperSourceCaps!.SupportsFlatbed);
         Assert.True(caps.PaperSourceCaps!.SupportsFeeder);
         Assert.True(caps.PaperSourceCaps!.SupportsDuplex);
+        Assert.True(caps.SupportsAutoPageSize);
         Assert.Same(flatbedCaps, caps.FlatbedCaps);
         Assert.Same(feederCaps, caps.FeederCaps);
         Assert.Same(feederCaps, caps.DuplexCaps); // duplex reuses feeder caps
@@ -60,11 +71,12 @@ public class WiaScanDriverTests : ContextualTests
         var feederCaps = new PerSourceCaps();
 
         var caps = _driver.GetWiaScanCaps(null, null, WiaVersion.Wia20,
-            false, false, false, flatbedCaps, feederCaps);
+            false, false, false, flatbedCaps, feederCaps, false);
 
         Assert.False(caps.PaperSourceCaps!.SupportsFlatbed);
         Assert.False(caps.PaperSourceCaps!.SupportsFeeder);
         Assert.False(caps.PaperSourceCaps!.SupportsDuplex);
+        Assert.False(caps.SupportsAutoPageSize);
         Assert.Null(caps.FlatbedCaps);
         Assert.Null(caps.FeederCaps);
         Assert.Null(caps.DuplexCaps);

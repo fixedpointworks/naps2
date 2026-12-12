@@ -17,6 +17,11 @@ public class ScanCaps
     public PaperSourceCaps? PaperSourceCaps { get; init; }
 
     /// <summary>
+    /// Whether the scanner supports driver-side automatic page size detection via ScanOptions.AutoPageSize.
+    /// </summary>
+    public bool SupportsAutoPageSize { get; init; }
+
+    /// <summary>
     /// Capabilities specific to the Flatbed paper source.
     /// </summary>
     public PerSourceCaps? FlatbedCaps { get; init; }

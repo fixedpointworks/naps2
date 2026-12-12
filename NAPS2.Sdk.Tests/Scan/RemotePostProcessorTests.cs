@@ -208,19 +208,44 @@ public class RemotePostProcessorTests : ContextualTests
         ImageAsserts.Similar(ImageResources.patcht, result, ignoreResolution: true);
     }
 
-    [Fact]
-    public void PageSize()
+    [Theory]
+    [InlineData(Driver.Twain, 641, 997, 200, 200, 3.205, 4.985)]
+    [InlineData(Driver.Twain, 997, 641, 100, 100, 9.97, 6.41)]
+    [InlineData(Driver.Twain, 333, 333, 300, 300, 1.11, 1.11)]
+    [InlineData(Driver.Wia, 641, 997, 200, 100, 3.205, 9.97)]
+    public void AutoPageSizeUsesActualImageResolution(Driver driver, int width, int height, int xDpi, int yDpi,
+        decimal expectedWidth, decimal expectedHeight)
     {
-        var image = LoadImage(ImageResources.dog);
+        var image = ImageContext.Create(width, height, ImagePixelFormat.RGB24);
+        image.SetResolution(xDpi, yDpi);
         var options = new ScanOptions
         {
-            PageSize = NAPS2.Images.PageSize.A4
-        };
-        var result = _remotePostProcessor.PostProcess(image, options, new PostProcessingContext());
-        Assert.NotNull(result?.Metadata.PageSize);
-        Assert.Equal(210m, result.Metadata.PageSize.Width);
-        Assert.Equal(297m, result.Metadata.PageSize.Height);
-        Assert.Equal(PageSizeUnit.Millimetre, result.Metadata.PageSize.Unit);
+            Driver = driver,
+            Dpi = 150,
+            PageSize = NAPS2.Images.PageSize.Letter,
+            AutoPageSize = true
+        }.Clone();
+
+        using var result = _remotePostProcessor.PostProcess(image, options, new PostProcessingContext());
+
+        Assert.Equal(new PageSize(expectedWidth, expectedHeight, PageSizeUnit.Inch), result!.Metadata.PageSize);
+    }
+
+    [Fact]
+    public void FixedGeometryKeepsRequestedPageSize()
+    {
+        foreach (var pageSize in new[] { NAPS2.Images.PageSize.A4, null })
+        {
+            var image = LoadImage(ImageResources.dog);
+            var options = new ScanOptions
+            {
+                PageSize = pageSize
+            };
+
+            using var result = _remotePostProcessor.PostProcess(image, options, new PostProcessingContext());
+
+            Assert.Same(pageSize, result!.Metadata.PageSize);
+        }
     }
 
     [Fact]
